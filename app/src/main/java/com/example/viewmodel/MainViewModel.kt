@@ -631,7 +631,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 it.copy(
                     isRecognizing = true,
                     errorMessage = null,
-                    statusText = "正在从在线词库匹配「${track.title}」的同步歌词…"
+                    statusText = "正在并行检索网易云 / QQ音乐 / 酷狗 / 酷我词库匹配「${track.title}」…"
                 )
             }
             val result = lyricsRecognition.matchOnlineLyrics(track)

@@ -175,9 +175,9 @@ class LyricsTranslationService(
                 )
             }
 
-            // Step 1: Online human-translated bilingual lyrics search
+            // Step 1: Parallel official human-translated bilingual lyrics from NetEase / QQ Music / KuGou / KuWo
             if (track != null && (config.engineMode == TranslationEngineMode.AUTO_SMART || config.engineMode == TranslationEngineMode.ONLINE_BILINGUAL_FIRST)) {
-                onProgress("正在全网双语词库直搜「${track.title}」的官方/人工中文译文…")
+                onProgress("正在并行直连网易云音乐 / QQ音乐抓取「${track.title}」的官方人工中文译文…")
                 val onlineMatch = recognitionService.findOnlineBilingualTranslation(track, rawLrc)
                 if (onlineMatch != null && onlineMatch.bilingualLrc.isNotBlank()) {
                     return@runCatching LyricsTranslationOutcome(
@@ -188,35 +188,13 @@ class LyricsTranslationService(
                     )
                 }
                 if (config.engineMode == TranslationEngineMode.ONLINE_BILINGUAL_FIRST) {
-                    if (offlineLlmManager.hasReadyModel()) {
-                        onProgress("该曲暂未收录人工译文，自动切换至已下载的端侧离线大模型精翻…")
-                        val tr = offlineLlmManager.translateLyricsOfflineLlm(
-                            cleanLines,
-                            languageDisplayName(detectedLang),
-                            onProgress
-                        )
-                        return@runCatching LyricsTranslationOutcome(
-                            bilingualLrc = buildBilingualLrc(cleanLines, tr, parsed.isSynced),
-                            detectedLanguage = detectedLang,
-                            engineUsedLabel = offlineLlmManager.getActiveModelDisplayName(),
-                            alreadyChinese = false
-                        )
-                    } else if (config.apiKey.isNotBlank()) {
-                        onProgress("该曲暂未收录人工译文，自动切换至 ${config.provider.label} 精翻…")
-                        val tr = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
-                        return@runCatching LyricsTranslationOutcome(
-                            bilingualLrc = buildBilingualLrc(cleanLines, tr, parsed.isSynced),
-                            detectedLanguage = detectedLang,
-                            engineUsedLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})",
-                            alreadyChinese = false
-                        )
-                    } else {
-                        throw IOException("全网双语词库暂未收录该歌曲的人工中文译文；您可在下方自主下载「Qwen2.5 端侧离线大模型」或填写 DeepSeek 等 AI 接口作为兜底翻译")
-                    }
+                    throw IOException(
+                        "网易云音乐 / QQ音乐 / 酷我暂未自动匹配到该曲的人工译文；请切换到「多平台双语词库」标签精简歌名搜索，或直接粘贴网易云 / QQ音乐歌曲链接直取译文"
+                    )
                 }
             }
 
-            // Step 2: Dispatch based on selected mode (NEVER silently downloads offline models!)
+            // Step 2: Fallback dispatch — fast Cloud AI API prioritized over slow on-device offline LLM!
             val translations: List<String>
             val engineLabel: String
 
@@ -243,7 +221,13 @@ class LyricsTranslationService(
 
                 TranslationEngineMode.AUTO_SMART, TranslationEngineMode.ONLINE_BILINGUAL_FIRST -> {
                     when {
+                        config.apiKey.isNotBlank() -> {
+                            onProgress("音乐平台暂未收录该曲人工译文，自动切换至极速 ${config.provider.label} 精翻…")
+                            translations = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
+                            engineLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})"
+                        }
                         offlineLlmManager.hasReadyModel() -> {
+                            onProgress("音乐平台暂未收录该曲人工译文，使用已下载的端侧离线大模型翻译…")
                             translations = offlineLlmManager.translateLyricsOfflineLlm(
                                 cleanLines,
                                 languageDisplayName(detectedLang),
@@ -251,13 +235,9 @@ class LyricsTranslationService(
                             )
                             engineLabel = offlineLlmManager.getActiveModelDisplayName()
                         }
-                        config.apiKey.isNotBlank() -> {
-                            translations = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
-                            engineLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})"
-                        }
                         else -> {
                             throw IOException(
-                                "全网双语词库暂未收录该曲人工译文，且本机尚未安装离线大模型。请在下方自主选择下载「Qwen2.5 端侧离线大模型」或配置 DeepSeek 等 AI 接口"
+                                "网易云 / QQ音乐暂未自动匹配到该曲的人工译文。建议切换到「多平台双语词库」手动搜索歌名或粘贴网易云/QQ音乐歌曲链接，也可配置 DeepSeek 等快速 AI 接口"
                             )
                         }
                     }

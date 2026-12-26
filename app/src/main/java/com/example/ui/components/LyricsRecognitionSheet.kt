@@ -165,9 +165,9 @@ fun LyricsRecognitionSheet(
                     )
                     Text(
                         text = if (track != null)
-                            "当前曲目：${track.title} · 支持全网人工译文直搜、自主下载 Qwen2.5 离线大模型及 DeepSeek 等 API"
+                            "当前曲目：${track.title} · 并行直连网易云音乐 / QQ音乐 / 酷狗 / 酷我抓取官方人工译文"
                         else
-                            "优先直搜全网官方/人工双语中文译文，也支持您自主下载 Qwen2.5 端侧离线大模型或接入 DeepSeek 等 API",
+                            "优先并行直取网易云音乐、QQ音乐、酷狗、酷我官方人工双语译文（1秒出词，比离线模型更准确）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -184,7 +184,7 @@ fun LyricsRecognitionSheet(
                 FilterChip(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    label = { Text("双语翻译与离线大模型") },
+                    label = { Text("平台直译与翻译设置") },
                     leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("lyrics_rec_tab_translate")
                 )
@@ -192,7 +192,7 @@ fun LyricsRecognitionSheet(
                     FilterChip(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        label = { Text("全网双语词库") },
+                        label = { Text("网易云 / QQ 词库") },
                         leadingIcon = { Icon(Icons.Rounded.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         modifier = Modifier.testTag("lyrics_rec_tab_online")
                     )
@@ -375,7 +375,7 @@ fun LyricsRecognitionSheet(
                         ) {
                             Icon(Icons.Rounded.Translate, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("立即为「${track.title.take(14)}」生成中文双语译文")
+                            Text("立即直取「${track.title.take(12)}」官方双语中文译文")
                         }
                     }
 
@@ -699,7 +699,7 @@ fun LyricsRecognitionSheet(
 
                 1 -> if (track != null) {
                     Text(
-                        text = "无需任何密钥或下载模型：同时检索网易云双语词库（含人工中文译文）与 LRCLIB 国际词库，优先展示带官方/人工中文译文的同步双语歌词。",
+                        text = "无需密钥或下载模型：并行直连 网易云音乐、QQ音乐、酷狗、酷我 与 LRCLIB 词库，秒速抓取官方人工双语中文译文。也支持直接粘贴网易云歌曲 ID / 分享链接或 QQ音乐歌曲链接！",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -714,7 +714,7 @@ fun LyricsRecognitionSheet(
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("一键直搜全网双语原文 + 中文译文")
+                        Text("一键并行直搜网易云 / QQ音乐双语译文")
                     }
 
                     Row(
@@ -724,7 +724,7 @@ fun LyricsRecognitionSheet(
                         OutlinedTextField(
                             value = searchKeyword,
                             onValueChange = { searchKeyword = it },
-                            label = { Text("自定义搜索歌名 / 歌手") },
+                            label = { Text("歌名/歌手，或粘贴网易云/QQ歌曲链接或ID") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -739,7 +739,7 @@ fun LyricsRecognitionSheet(
 
                     if (recognitionState.candidates.isNotEmpty()) {
                         Text(
-                            text = "找到 ${recognitionState.candidates.size} 条匹配结果（带「含人工中文译文」的将直接双语同步）",
+                            text = "找到 ${recognitionState.candidates.size} 条多平台结果（带「含人工中文译文」将直接双语同步）",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
