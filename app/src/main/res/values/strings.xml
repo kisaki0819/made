@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">聆影</string>
+    <string name="app_full_title">聆影 · 无损影音</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_music">音乐</string>
+    <string name="nav_video">视频</string>
+    <string name="nav_playlists">列表</string>
+
+    <!-- Common Actions -->
+    <string name="action_scan_local">本地扫描</string>
+    <string name="action_search">搜索</string>
+    <string name="action_sort">排序</string>
+    <string name="action_play_all">全部播放</string>
+    <string name="action_shuffle_play">随机播放</string>
+    <string name="action_settings">设置</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">确定</string>
+    <string name="action_save">保存</string>
+    <string name="action_delete">删除</string>
+    <string name="action_rename">重命名</string>
+    <string name="action_close">关闭</string>
+    <string name="action_back">返回</string>
+    <string name="action_more">更多选项</string>
+
+    <!-- Music Categories -->
+    <string name="cat_all_songs">全部歌曲</string>
+    <string name="cat_lossless">无损音质</string>
+    <string name="cat_artists">歌手</string>
+    <string name="cat_albums">专辑</string>
+    <string name="cat_folders">文件夹</string>
+    <string name="cat_recent">最近添加</string>
+
+    <!-- Video Categories -->
+    <string name="cat_all_videos">全部视频</string>
+    <string name="cat_resolution">原画画质</string>
+    <string name="cat_duration">时长分类</string>
+    <string name="cat_recent_watched">最近观看</string>
+
+    <!-- Badges & Specs -->
+    <string name="badge_lossless">无损</string>
+    <string name="badge_hires">Hi-Res</string>
+    <string name="badge_original_quality">原画</string>
+
+    <!-- Player Controls -->
+    <string name="cd_play_pause">播放或暂停</string>
+    <string name="cd_previous">上一首</string>
+    <string name="cd_next">下一首</string>
+    <string name="cd_repeat_mode">切换循环模式</string>
+    <string name="cd_shuffle">切换随机播放</string>
+    <string name="cd_favorite">收藏或取消收藏</string>
+    <string name="cd_queue">播放队列</string>
+    <string name="cd_speed">倍速播放</string>
+    <string name="cd_sleep_timer">定时关闭</string>
+    <string name="cd_desktop_lyrics">桌面悬浮歌词</string>
+    <string name="cd_lyrics_view">歌词显示</string>
+    <string name="cd_lock_screen">锁定屏幕</string>
+    <string name="cd_rotate_screen">切换横竖屏</string>
+    <string name="cd_aspect_ratio">画面比例</string>
+    <string name="cd_tracks">音轨与字幕</string>
+    <string name="cd_media_info">媒体规格详情</string>
+    <string name="cd_album_art">专辑封面</string>
+    <string name="cd_video_thumbnail">视频缩略图</string>
+
+    <!-- Features -->
+    <string name="sleep_timer_title">定时关闭</string>
+    <string name="sleep_timer_off">不开启</string>
+    <string name="sleep_timer_end_of_track">播完当前曲目后关闭</string>
+    <string name="playback_speed_title">倍速播放</string>
+    <string name="desktop_lyrics_title">桌面悬浮歌词</string>
+    <string name="desktop_lyrics_permission_needed">需要悬浮窗权限以在桌面及其他应用上方显示同步歌词</string>
+    <string name="grant_permission">前往授权</string>
+
+    <!-- Scanner -->
+    <string name="scan_title">本地媒体扫描</string>
+    <string name="scan_device_library">扫描全机媒体库</string>
+    <string name="scan_custom_folder">选择文件夹深度扫描</string>
+    <string name="scan_import_files">手动导入音视频文件</string>
+    <string name="scan_filter_short">过滤小于 10 秒的短音频</string>
+
+    <!-- Playlists -->
+    <string name="playlist_create">新建列表</string>
+    <string name="playlist_favorites">我喜欢的音乐</string>
+    <string name="playlist_recent_played">最近播放</string>
+    <string name="playlist_add_to">添加到播放列表</string>
+
+    <!-- Lyrics -->
+    <string name="lyrics_no_lyrics">暂无歌词，点击导入本地 .lrc 文件或手动编辑</string>
+    <string name="lyrics_import_lrc">导入 .lrc 歌词文件</string>
+    <string name="lyrics_edit_manual">编辑 / 粘贴 LRC 歌词</string>
+    <string name="lyrics_offset">歌词时间轴微调</string>
+
+    <!-- Empty & Permission States -->
+    <string name="permission_required_title">需要访问本地媒体库</string>
+    <string name="permission_required_desc">授权后即可自动扫描并展示您设备中的所有无损音乐与原画视频，或点击下方直接选择文件夹导入。</string>
+    <string name="empty_music_title">未发现本地音乐</string>
+    <string name="empty_music_desc">点击「本地扫描」扫描设备媒体库，或选择包含 FLAC / WAV / MP3 等音频的文件夹。</string>
+    <string name="empty_video_title">未发现本地视频</string>
+    <string name="empty_video_desc">点击「本地扫描」扫描设备视频，或选择包含 MP4 / MKV / MOV 原画视频的文件夹。</string>
+</resources>

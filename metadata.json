@@ -1,0 +1,6 @@
+{
+  "name": "聆影",
+  "description": "以 Material Design 3 打造的原画无损音视频播放器，支持后台播放、歌词同步、桌面悬浮歌词、播放列表管理、本地扫描、倍速与定时关闭。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

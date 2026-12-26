@@ -1,0 +1,805 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.model.MediaFile
+import com.example.model.MusicCategory
+import com.example.model.SleepTimerState
+import com.example.model.SortOrder
+import com.example.model.formatDuration
+import com.example.ui.theme.TechMonoFontFamily
+import com.example.viewmodel.MediaGroup
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MusicScreen(
+    audioList: List<MediaFile>,
+    groups: List<MediaGroup>,
+    selectedCategory: MusicCategory,
+    selectedGroupKey: String?,
+    searchQuery: String,
+    sortOrder: SortOrder,
+    currentPlayingUri: String?,
+    isPlaying: Boolean,
+    favoriteUris: Set<String>,
+    sleepTimer: SleepTimerState,
+    hasMediaPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onSelectCategory: (MusicCategory) -> Unit,
+    onSelectGroup: (String?) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onSortChange: (SortOrder) -> Unit,
+    onPlayTrack: (List<MediaFile>, Int) -> Unit,
+    onShufflePlay: (List<MediaFile>) -> Unit,
+    onPlayNext: (MediaFile) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onAddToPlaylist: (MediaFile) -> Unit,
+    onShowDetails: (MediaFile) -> Unit,
+    onOpenScanSheet: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onOpenFloatingLyrics: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showSearch by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+
+    val activeGroup = remember(groups, selectedGroupKey) {
+        if (selectedGroupKey == null) null else groups.firstOrNull { it.key == selectedGroupKey }
+    }
+
+    BackHandler(enabled = activeGroup != null) {
+        onSelectGroup(null)
+    }
+
+    val displayedTracks = activeGroup?.items ?: audioList
+    val losslessCount = remember(audioList) { audioList.count { it.isLossless } }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                if (activeGroup != null) {
+                    Column {
+                        Text(
+                            text = activeGroup.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = activeGroup.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Column {
+                        Text("音乐库", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            text = if (audioList.isEmpty()) "无损本地音乐播放引擎"
+                            else "共 ${audioList.size} 首 · ${losslessCount} 首无损",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            navigationIcon = {
+                if (activeGroup != null) {
+                    IconButton(onClick = { onSelectGroup(null) }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回分类")
+                    }
+                }
+            },
+            actions = {
+                IconButton(
+                    onClick = {
+                        showSearch = !showSearch
+                        if (!showSearch) onSearchChange("")
+                    },
+                    modifier = Modifier.testTag("music_search_toggle")
+                ) {
+                    Icon(
+                        imageVector = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = "搜索音乐"
+                    )
+                }
+                IconButton(
+                    onClick = onOpenScanSheet,
+                    modifier = Modifier.testTag("music_scan_button")
+                ) {
+                    Icon(Icons.Rounded.Radar, contentDescription = "本地媒体扫描")
+                }
+                IconButton(
+                    onClick = onOpenFloatingLyrics,
+                    modifier = Modifier.testTag("music_desktop_lyrics_button")
+                ) {
+                    Icon(Icons.Rounded.Subtitles, contentDescription = "桌面悬浮歌词")
+                }
+                Box {
+                    IconButton(onClick = { showSortMenu = true }) {
+                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "排序方式")
+                    }
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false }
+                    ) {
+                        SortOrder.entries.forEach { order ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = order.label,
+                                        color = if (order == sortOrder) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    onSortChange(order)
+                                    showSortMenu = false
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(if (sleepTimer.isActive) "定时关闭 (已开启)" else "定时关闭") },
+                            leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
+                            onClick = {
+                                showSortMenu = false
+                                onOpenSleepTimer()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("外观与偏好设置") },
+                            leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                            onClick = {
+                                showSortMenu = false
+                                onOpenSettings()
+                            }
+                        )
+                    }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background
+            )
+        )
+
+        AnimatedVisibility(visible = showSearch) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = { Text("搜索歌曲、歌手、专辑、FLAC…") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "清空搜索")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("music_search_input")
+            )
+        }
+
+        // Category Filter Bar (hidden when inside a specific Artist/Album/Folder drill-down)
+        if (activeGroup == null) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(MusicCategory.entries, key = { it.name }) { category ->
+                    FilterChip(
+                        selected = selectedCategory == category,
+                        onClick = { onSelectCategory(category) },
+                        label = { Text(category.label) },
+                        leadingIcon = if (category == MusicCategory.LOSSLESS) {
+                            {
+                                Icon(
+                                    Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                        } else null,
+                        modifier = Modifier.testTag("music_cat_${category.name.lowercase()}")
+                    )
+                }
+            }
+        }
+
+        // Permission Prompt Banner if needed
+        if (!hasMediaPermission && audioList.isEmpty()) {
+            PermissionAndScanCard(
+                title = "授权访问本地音乐库",
+                description = "授权后即刻展示设备中所有 FLAC / WAV / ALAC / MP3 音乐与同步歌词，或直接选择文件夹深度扫描。",
+                onRequestPermission = onRequestPermission,
+                onOpenScan = onOpenScanSheet,
+                isVideo = false
+            )
+        } else if (audioList.isEmpty()) {
+            EmptyLibraryCard(
+                title = "暂无本地音乐",
+                description = "点击下方「扫描本地媒体」索引设备歌曲，或选择存放无损音乐与 .lrc 歌词的目录。",
+                onOpenScan = onOpenScanSheet,
+                isVideo = false
+            )
+        } else {
+            val isGroupOverview = activeGroup == null &&
+                (selectedCategory == MusicCategory.ARTIST ||
+                    selectedCategory == MusicCategory.ALBUM ||
+                    selectedCategory == MusicCategory.FOLDER)
+
+            if (isGroupOverview) {
+                if (selectedCategory == MusicCategory.ALBUM) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 156.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(groups, key = { it.key }) { group ->
+                            AlbumGroupCard(
+                                group = group,
+                                onClick = { onSelectGroup(group.key) }
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(groups, key = { it.key }) { group ->
+                            MusicGroupRow(
+                                group = group,
+                                isFolder = selectedCategory == MusicCategory.FOLDER,
+                                onClick = { onSelectGroup(group.key) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 108.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item(key = "music_action_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { onPlayTrack(displayedTracks, 0) },
+                                enabled = displayedTracks.isNotEmpty(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("music_play_all_button")
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("全部播放 (${displayedTracks.size})")
+                            }
+                            FilledTonalButton(
+                                onClick = { onShufflePlay(displayedTracks) },
+                                enabled = displayedTracks.isNotEmpty(),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("music_shuffle_button")
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("随机")
+                            }
+                        }
+                    }
+
+                    itemsIndexed(displayedTracks, key = { _, item -> item.uri }) { index, track ->
+                        AudioTrackRow(
+                            track = track,
+                            isCurrent = track.uri == currentPlayingUri,
+                            isPlaying = isPlaying && track.uri == currentPlayingUri,
+                            isFavorite = track.uri in favoriteUris,
+                            onClick = { onPlayTrack(displayedTracks, index) },
+                            onToggleFavorite = { onToggleFavorite(track.uri) },
+                            onPlayNext = { onPlayNext(track) },
+                            onAddToPlaylist = { onAddToPlaylist(track) },
+                            onShowDetails = { onShowDetails(track) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AudioTrackRow(
+    track: MediaFile,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onShowDetails: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.img_default_album_art_1798315194686)
+    } else null
+
+    Surface(
+        onClick = onClick,
+        color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        else Color.Transparent,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = track.albumArtUri ?: R.drawable.img_default_album_art_1798315194686,
+                    contentDescription = "专辑封面",
+                    placeholder = previewPainter ?: painterResource(R.drawable.img_default_album_art_1798315194686),
+                    error = painterResource(R.drawable.img_default_album_art_1798315194686),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(52.dp)
+                )
+                if (isCurrent) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                            contentDescription = "当前播放",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (track.isLossless) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = track.audioQualityBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    } else if (track.extension.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = track.extension.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${track.artist} · ${track.album}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+            }
+
+            Text(
+                text = formatDuration(track.durationMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "歌曲更多操作",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("下一首播放") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onPlayNext()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isFavorite) "取消收藏" else "收藏到我喜欢") },
+                        leadingIcon = {
+                            Icon(
+                                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = null,
+                                tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onToggleFavorite()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("添加到播放列表") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToPlaylist()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("音质与文件详情") },
+                        leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onShowDetails()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumGroupCard(group: MediaGroup, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            AsyncImage(
+                model = group.coverUri ?: R.drawable.img_default_album_art_1798315194686,
+                contentDescription = group.title,
+                placeholder = painterResource(R.drawable.img_default_album_art_1798315194686),
+                error = painterResource(R.drawable.img_default_album_art_1798315194686),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+            )
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = group.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = group.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicGroupRow(group: MediaGroup, isFolder: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = if (isFolder) RoundedCornerShape(14.dp) else CircleShape,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isFolder) Icons.Rounded.Folder else Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = group.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = group.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = "进入分类",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+fun PermissionAndScanCard(
+    title: String,
+    description: String,
+    onRequestPermission: () -> Unit,
+    onOpenScan: () -> Unit,
+    isVideo: Boolean
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(130.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                ) {
+                    AsyncImage(
+                        model = if (isVideo) R.drawable.img_default_video_banner_1798315194362
+                        else R.drawable.img_default_album_art_1798315194686,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
+                                )
+                            )
+                    )
+                }
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onRequestPermission,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("request_media_permission_button")
+                ) {
+                    Text("立即授权并扫描媒体库")
+                }
+                FilledTonalButton(
+                    onClick = onOpenScan,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Radar, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("选择文件夹或导入文件")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyLibraryCard(
+    title: String,
+    description: String,
+    onOpenScan: () -> Unit,
+    isVideo: Boolean
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                AsyncImage(
+                    model = if (isVideo) R.drawable.img_default_video_banner_1798315194362
+                    else R.drawable.img_default_album_art_1798315194686,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                )
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onOpenScan,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("empty_scan_button")
+                ) {
+                    Icon(Icons.Rounded.Radar, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("扫描本地媒体")
+                }
+            }
+        }
+    }
+}

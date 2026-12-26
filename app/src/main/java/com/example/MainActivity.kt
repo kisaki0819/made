@@ -1,0 +1,644 @@
+package com.example
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.model.MediaFile
+import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.FloatingLyricsSettingsSheet
+import com.example.ui.components.InAppFloatingLyricsOverlay
+import com.example.ui.components.LocalScanSheet
+import com.example.ui.components.MediaSpecsDialog
+import com.example.ui.components.MiniMusicPlayerBar
+import com.example.ui.components.PlaybackSpeedSheet
+import com.example.ui.components.SleepTimerSheet
+import com.example.ui.components.ThemeSettingsSheet
+import com.example.ui.player.ImmersiveMusicPlayerScreen
+import com.example.ui.player.VideoPlayerScreen
+import com.example.ui.screens.MusicScreen
+import com.example.ui.screens.PlaylistsScreen
+import com.example.ui.screens.VideoScreen
+import com.example.ui.theme.LingYingTheme
+import com.example.viewmodel.MainViewModel
+import kotlinx.serialization.Serializable
+
+@Serializable
+data object MusicRoute
+
+@Serializable
+data object VideoRoute
+
+@Serializable
+data object PlaylistsRoute
+
+private data class VideoPlaybackRequest(
+    val videos: List<MediaFile>,
+    val startIndex: Int
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val appContainer = (application as LingYingApplication).container
+        setContent {
+            val viewModel: MainViewModel = viewModel(
+                factory = MainViewModel.Factory(appContainer)
+            )
+            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+
+            LingYingTheme(themeMode = themeMode) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    LingYingAppShell(viewModel = viewModel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LingYingAppShell(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val navController = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val floatingConfig by viewModel.floatingConfig.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val filterShortAudio by viewModel.filterShortAudio.collectAsStateWithLifecycle()
+    val videoGridMode by viewModel.videoGridMode.collectAsStateWithLifecycle()
+    val audioSortOrder by viewModel.audioSortOrder.collectAsStateWithLifecycle()
+    val videoSortOrder by viewModel.videoSortOrder.collectAsStateWithLifecycle()
+
+    val allAudio by viewModel.allAudio.collectAsStateWithLifecycle()
+    val allVideos by viewModel.allVideos.collectAsStateWithLifecycle()
+    val filteredAudio by viewModel.filteredAudio.collectAsStateWithLifecycle()
+    val musicGroups by viewModel.musicGroups.collectAsStateWithLifecycle()
+    val musicCategory by viewModel.musicCategory.collectAsStateWithLifecycle()
+    val selectedMusicGroup by viewModel.selectedMusicGroupKey.collectAsStateWithLifecycle()
+    val musicSearch by viewModel.musicSearchQuery.collectAsStateWithLifecycle()
+
+    val filteredVideos by viewModel.filteredVideos.collectAsStateWithLifecycle()
+    val videoGroups by viewModel.videoGroups.collectAsStateWithLifecycle()
+    val videoCategory by viewModel.videoCategory.collectAsStateWithLifecycle()
+    val selectedVideoGroup by viewModel.selectedVideoGroupKey.collectAsStateWithLifecycle()
+    val videoSearch by viewModel.videoSearchQuery.collectAsStateWithLifecycle()
+
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val favoriteUris by viewModel.favoriteUris.collectAsStateWithLifecycle()
+    val recentMedia by viewModel.recentPlayedMedia.collectAsStateWithLifecycle()
+    val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+
+    // Fullscreen overlays & modal sheets
+    var showFullMusicPlayer by remember { mutableStateOf(false) }
+    var activeVideoRequest by remember { mutableStateOf<VideoPlaybackRequest?>(null) }
+    var showScanSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showSpeedSheet by remember { mutableStateOf(false) }
+    var showFloatingLyricsSheet by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var addToPlaylistTarget by remember { mutableStateOf<MediaFile?>(null) }
+    var mediaSpecsTarget by remember { mutableStateOf<MediaFile?>(null) }
+
+    // Permissions state
+    fun checkMediaPermissions(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    var hasMediaPermission by remember { mutableStateOf(checkMediaPermissions()) }
+    var hasOverlayPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+        )
+    }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results.values.any { it } || checkMediaPermissions()
+        hasMediaPermission = granted
+        if (granted) {
+            viewModel.scanDeviceLibrary(silent = false)
+        } else {
+            viewModel.emitMessage("未获得媒体库权限，您仍可通过「本地扫描」选择文件夹导入")
+        }
+    }
+
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+        if (hasOverlayPermission) {
+            viewModel.coordinator.setDesktopFloatingLyrics(true)
+            viewModel.emitMessage("桌面悬浮歌词已开启")
+        }
+    }
+
+    val safFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.scanSafFolder(uri)
+        }
+    }
+
+    val importFilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.importMediaFiles(uris)
+        }
+    }
+
+    val importLrcLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.coordinator.importLrcForCurrentTrack(uri)
+            viewModel.emitMessage("已导入同步歌词文件")
+        }
+    }
+
+    fun requestRequiredMediaPermissions() {
+        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_AUDIO,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        mediaPermissionLauncher.launch(perms)
+    }
+
+    // Auto-scan immediately if permissions are already granted so Music & Video tabs populate right away
+    LaunchedEffect(Unit) {
+        if (hasMediaPermission) {
+            viewModel.scanDeviceLibrary(silent = true)
+        }
+    }
+
+    // Collect toast messages
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    // Fullscreen Video Player takes over cleanly
+    val videoReq = activeVideoRequest
+    if (videoReq != null) {
+        VideoPlayerScreen(
+            videos = videoReq.videos,
+            startIndex = videoReq.startIndex,
+            sleepTimer = playbackState.sleepTimer,
+            onRegisterSleepCallback = { cb -> viewModel.coordinator.registerVideoSleepStopCallback(cb) },
+            onOpenSleepTimerSheet = { showSleepTimerSheet = true },
+            onSaveProgress = { uri, pos -> viewModel.saveVideoProgress(uri, pos) },
+            onRecordStarted = { uri -> viewModel.recordMediaStarted(uri) },
+            onClose = { activeVideoRequest = null }
+        )
+    } else if (showFullMusicPlayer && playbackState.currentTrack != null) {
+        ImmersiveMusicPlayerScreen(
+            playbackState = playbackState,
+            isFavorite = playbackState.currentTrack?.uri in favoriteUris,
+            desktopLyricsActive = floatingConfig.desktopEnabled || floatingConfig.inAppEnabled,
+            onDismiss = { showFullMusicPlayer = false },
+            onTogglePlayPause = { viewModel.coordinator.togglePlayPause() },
+            onSeekTo = { viewModel.coordinator.seekTo(it) },
+            onSkipNext = { viewModel.coordinator.skipNext() },
+            onSkipPrevious = { viewModel.coordinator.skipPrevious() },
+            onCycleRepeat = { viewModel.coordinator.cycleRepeatMode() },
+            onToggleShuffle = { viewModel.coordinator.toggleShuffle() },
+            onToggleFavorite = {
+                playbackState.currentTrack?.uri?.let { viewModel.toggleFavorite(it) }
+            },
+            onSkipToQueueIndex = { viewModel.coordinator.skipToQueueIndex(it) },
+            onOpenSpeedSheet = { showSpeedSheet = true },
+            onOpenSleepTimerSheet = { showSleepTimerSheet = true },
+            onOpenFloatingLyricsSheet = {
+                hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+                showFloatingLyricsSheet = true
+            },
+            onImportLrcFile = { importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
+            onSaveManualLyrics = { raw ->
+                viewModel.coordinator.saveManualLyricsForCurrentTrack(raw)
+                viewModel.emitMessage("同步歌词已保存")
+            },
+            onAdjustLyricsOffset = { delta -> viewModel.coordinator.adjustLyricsOffset(delta) },
+            onShowMediaSpecs = { mediaSpecsTarget = it }
+        )
+    } else {
+        val navBackStackEntry by navController.currentBackStackEntryAsState()
+        val currentDestination = navBackStackEntry?.destination
+
+        fun navigateTopLevel(route: Any) {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavigationRail = maxWidth >= 600.dp
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (useNavigationRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        NavigationRailItem(
+                            selected = currentDestination?.hasRoute<MusicRoute>() == true,
+                            onClick = { navigateTopLevel(MusicRoute) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (currentDestination?.hasRoute<MusicRoute>() == true)
+                                        Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic,
+                                    contentDescription = "音乐"
+                                )
+                            },
+                            label = { Text("音乐") },
+                            modifier = Modifier.testTag("nav_tab_music")
+                        )
+                        NavigationRailItem(
+                            selected = currentDestination?.hasRoute<VideoRoute>() == true,
+                            onClick = { navigateTopLevel(VideoRoute) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (currentDestination?.hasRoute<VideoRoute>() == true)
+                                        Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary,
+                                    contentDescription = "视频"
+                                )
+                            },
+                            label = { Text("视频") },
+                            modifier = Modifier.testTag("nav_tab_video")
+                        )
+                        NavigationRailItem(
+                            selected = currentDestination?.hasRoute<PlaylistsRoute>() == true,
+                            onClick = { navigateTopLevel(PlaylistsRoute) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (currentDestination?.hasRoute<PlaylistsRoute>() == true)
+                                        Icons.AutoMirrored.Filled.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
+                                    contentDescription = "列表"
+                                )
+                            },
+                            label = { Text("列表") },
+                            modifier = Modifier.testTag("nav_tab_playlists")
+                        )
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    Scaffold(
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        bottomBar = {
+                            Column {
+                                MiniMusicPlayerBar(
+                                    playbackState = playbackState,
+                                    onOpenFullPlayer = { showFullMusicPlayer = true },
+                                    onTogglePlayPause = { viewModel.coordinator.togglePlayPause() },
+                                    onSkipNext = { viewModel.coordinator.skipNext() },
+                                    modifier = if (useNavigationRail) Modifier.navigationBarsPadding() else Modifier
+                                )
+                                if (!useNavigationRail) {
+                                    NavigationBar(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                    ) {
+                                        NavigationBarItem(
+                                            selected = currentDestination?.hasRoute<MusicRoute>() == true,
+                                            onClick = { navigateTopLevel(MusicRoute) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (currentDestination?.hasRoute<MusicRoute>() == true)
+                                                        Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic,
+                                                    contentDescription = "音乐"
+                                                )
+                                            },
+                                            label = { Text("音乐") },
+                                            modifier = Modifier.testTag("nav_tab_music")
+                                        )
+                                        NavigationBarItem(
+                                            selected = currentDestination?.hasRoute<VideoRoute>() == true,
+                                            onClick = { navigateTopLevel(VideoRoute) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (currentDestination?.hasRoute<VideoRoute>() == true)
+                                                        Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary,
+                                                    contentDescription = "视频"
+                                                )
+                                            },
+                                            label = { Text("视频") },
+                                            modifier = Modifier.testTag("nav_tab_video")
+                                        )
+                                        NavigationBarItem(
+                                            selected = currentDestination?.hasRoute<PlaylistsRoute>() == true,
+                                            onClick = { navigateTopLevel(PlaylistsRoute) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (currentDestination?.hasRoute<PlaylistsRoute>() == true)
+                                                        Icons.AutoMirrored.Filled.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
+                                                    contentDescription = "列表"
+                                                )
+                                            },
+                                            label = { Text("列表") },
+                                            modifier = Modifier.testTag("nav_tab_playlists")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    ) { innerPadding ->
+                        NavHost(
+                            navController = navController,
+                            startDestination = MusicRoute,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = innerPadding.calculateBottomPadding())
+                        ) {
+                            composable<MusicRoute> {
+                                MusicScreen(
+                                    audioList = filteredAudio,
+                                    groups = musicGroups,
+                                    selectedCategory = musicCategory,
+                                    selectedGroupKey = selectedMusicGroup,
+                                    searchQuery = musicSearch,
+                                    sortOrder = audioSortOrder,
+                                    currentPlayingUri = playbackState.currentTrack?.uri,
+                                    isPlaying = playbackState.isPlaying,
+                                    favoriteUris = favoriteUris,
+                                    sleepTimer = playbackState.sleepTimer,
+                                    hasMediaPermission = hasMediaPermission,
+                                    onRequestPermission = { requestRequiredMediaPermissions() },
+                                    onSelectCategory = viewModel::selectMusicCategory,
+                                    onSelectGroup = viewModel::selectMusicGroup,
+                                    onSearchChange = viewModel::updateMusicSearch,
+                                    onSortChange = viewModel::setAudioSortOrder,
+                                    onPlayTrack = { list, idx ->
+                                        viewModel.playAudioTrack(list, idx)
+                                        showFullMusicPlayer = true
+                                    },
+                                    onShufflePlay = { list ->
+                                        viewModel.playAllAudioShuffled(list)
+                                        showFullMusicPlayer = true
+                                    },
+                                    onPlayNext = viewModel::playNextInQueue,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onAddToPlaylist = { addToPlaylistTarget = it },
+                                    onShowDetails = { mediaSpecsTarget = it },
+                                    onOpenScanSheet = { showScanSheet = true },
+                                    onOpenSleepTimer = { showSleepTimerSheet = true },
+                                    onOpenFloatingLyrics = {
+                                        hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+                                        showFloatingLyricsSheet = true
+                                    },
+                                    onOpenSettings = { showSettingsSheet = true }
+                                )
+                            }
+
+                            composable<VideoRoute> {
+                                VideoScreen(
+                                    videoList = filteredVideos,
+                                    groups = videoGroups,
+                                    selectedCategory = videoCategory,
+                                    selectedGroupKey = selectedVideoGroup,
+                                    searchQuery = videoSearch,
+                                    sortOrder = videoSortOrder,
+                                    isGridMode = videoGridMode,
+                                    hasMediaPermission = hasMediaPermission,
+                                    onRequestPermission = { requestRequiredMediaPermissions() },
+                                    onSelectCategory = viewModel::selectVideoCategory,
+                                    onSelectGroup = viewModel::selectVideoGroup,
+                                    onSearchChange = viewModel::updateVideoSearch,
+                                    onSortChange = viewModel::setVideoSortOrder,
+                                    onToggleGridMode = viewModel::toggleVideoGridMode,
+                                    onPlayVideo = { list, idx ->
+                                        viewModel.coordinator.pauseForVideo()
+                                        activeVideoRequest = VideoPlaybackRequest(list, idx)
+                                    },
+                                    onAddToPlaylist = { addToPlaylistTarget = it },
+                                    onShowDetails = { mediaSpecsTarget = it },
+                                    onOpenScanSheet = { showScanSheet = true },
+                                    onOpenSettings = { showSettingsSheet = true }
+                                )
+                            }
+
+                            composable<PlaylistsRoute> {
+                                PlaylistsScreen(
+                                    playlists = playlists,
+                                    recentMedia = recentMedia,
+                                    allAudio = allAudio,
+                                    allVideos = allVideos,
+                                    observePlaylistItems = viewModel::observePlaylistItems,
+                                    onCreatePlaylist = viewModel::createPlaylist,
+                                    onRenamePlaylist = viewModel::renamePlaylist,
+                                    onDeletePlaylist = viewModel::deletePlaylist,
+                                    onAddItemsToPlaylist = viewModel::addMediaToPlaylist,
+                                    onRemoveItemFromPlaylist = viewModel::removeMediaFromPlaylist,
+                                    onMovePlaylistItem = viewModel::movePlaylistItem,
+                                    onPlayAudioList = { list, idx ->
+                                        viewModel.playAudioTrack(list, idx)
+                                        showFullMusicPlayer = true
+                                    },
+                                    onPlayVideoList = { list, idx ->
+                                        viewModel.coordinator.pauseForVideo()
+                                        activeVideoRequest = VideoPlaybackRequest(list, idx)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Zero-permission in-app floating lyrics pill overlay
+                    InAppFloatingLyricsOverlay(
+                        playbackState = playbackState,
+                        config = floatingConfig,
+                        onClose = { viewModel.coordinator.setInAppFloatingLyrics(false) },
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
+            }
+        }
+    }
+
+    // Shared Modal Sheets & Dialogs
+    if (showScanSheet) {
+        LocalScanSheet(
+            scanState = scanState,
+            filterShortAudio = filterShortAudio,
+            onToggleFilterShort = viewModel::setFilterShortAudio,
+            onScanDeviceMediaStore = {
+                if (checkMediaPermissions()) {
+                    hasMediaPermission = true
+                    viewModel.scanDeviceLibrary(silent = false)
+                } else {
+                    requestRequiredMediaPermissions()
+                }
+            },
+            onPickSafFolder = { safFolderLauncher.launch(null) },
+            onImportFiles = { importFilesLauncher.launch(arrayOf("audio/*", "video/*")) },
+            onDismiss = { showScanSheet = false }
+        )
+    }
+
+    if (showSleepTimerSheet) {
+        SleepTimerSheet(
+            state = playbackState.sleepTimer,
+            onSelectMinutes = { min ->
+                viewModel.coordinator.startSleepTimerMinutes(min)
+                viewModel.emitMessage("定时关闭已设定：${min} 分钟后自动暂停")
+            },
+            onSelectEndOfTrack = {
+                viewModel.coordinator.startSleepTimerEndOfTrack()
+                viewModel.emitMessage("将在当前曲目播放完毕后暂停")
+            },
+            onCancelTimer = {
+                viewModel.coordinator.cancelSleepTimer()
+                viewModel.emitMessage("已取消定时关闭")
+            },
+            onDismiss = { showSleepTimerSheet = false }
+        )
+    }
+
+    if (showSpeedSheet) {
+        PlaybackSpeedSheet(
+            currentSpeed = playbackState.playbackSpeed,
+            onSelectSpeed = { viewModel.coordinator.setPlaybackSpeed(it) },
+            onDismiss = { showSpeedSheet = false }
+        )
+    }
+
+    if (showFloatingLyricsSheet) {
+        FloatingLyricsSettingsSheet(
+            config = floatingConfig,
+            hasOverlayPermission = hasOverlayPermission,
+            onToggleDesktop = { enabled ->
+                val ok = viewModel.coordinator.setDesktopFloatingLyrics(enabled)
+                if (!ok) {
+                    viewModel.emitMessage("请先授予系统悬浮窗权限")
+                } else {
+                    viewModel.emitMessage(if (enabled) "桌面悬浮歌词已开启" else "桌面悬浮歌词已关闭")
+                }
+            },
+            onToggleInApp = { enabled ->
+                viewModel.coordinator.setInAppFloatingLyrics(enabled)
+            },
+            onRequestOverlayPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                    overlayPermissionLauncher.launch(intent)
+                }
+            },
+            onUpdateConfig = { viewModel.coordinator.updateFloatingLyricsStyle(it) },
+            onDismiss = { showFloatingLyricsSheet = false }
+        )
+    }
+
+    if (showSettingsSheet) {
+        ThemeSettingsSheet(
+            currentTheme = themeMode,
+            onSelectTheme = viewModel::setThemeMode,
+            onOpenFloatingLyrics = {
+                hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+                showFloatingLyricsSheet = true
+            },
+            onOpenScan = { showScanSheet = true },
+            onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    addToPlaylistTarget?.let { media ->
+        AddToPlaylistDialog(
+            playlists = playlists,
+            onSelectPlaylist = { pl ->
+                viewModel.addMediaToPlaylist(pl.id, listOf(media.uri), pl.name)
+            },
+            onCreateNew = { name ->
+                viewModel.createPlaylist(name)
+            },
+            onDismiss = { addToPlaylistTarget = null }
+        )
+    }
+
+    mediaSpecsTarget?.let { media ->
+        val liveDetails = if (media.uri == playbackState.currentTrack?.uri) playbackState.streamDetails else null
+        MediaSpecsDialog(
+            media = media,
+            streamDetails = liveDetails,
+            onDismiss = { mediaSpecsTarget = null }
+        )
+    }
+}
