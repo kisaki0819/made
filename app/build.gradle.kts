@@ -17,8 +17,12 @@ android {
     applicationId = "com.aistudio.lingyingplayer.qmtxvk"
     minSdk = 24
     targetSdk = 37
-    versionCode = 4
-    versionName = "4.0"
+    versionCode = 5
+    versionName = "5.0"
+
+    ndk {
+      abiFilters += listOf("arm64-v8a", "x86_64")
+    }
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -44,7 +48,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -65,6 +70,20 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
+    resources {
+      excludes += setOf(
+        "/META-INF/{AL2.0,LGPL2.1}",
+        "/META-INF/DEPENDENCIES",
+        "/META-INF/NOTICE*",
+        "/META-INF/LICENSE*",
+        "DebugProbesKt.bin"
+      )
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -125,10 +144,10 @@ dependencies {
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.kotlinx.coroutines.play.services)
+  // implementation(libs.kotlinx.coroutines.play.services)
   implementation(libs.kotlinx.serialization.json)
-  implementation(libs.mlkit.language.id)
-  implementation(libs.mlkit.translate)
+  // implementation(libs.mlkit.language.id)
+  // implementation(libs.mlkit.translate)
   implementation(libs.mediapipe.tasks.genai)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)

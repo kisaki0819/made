@@ -3,6 +3,7 @@ package com.example.lyrics
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.BuildConfig
 import com.example.model.LyricLine
 import com.example.model.OfflineLlmModelPreset
 import com.example.model.OfflineLlmStatus
@@ -142,7 +143,7 @@ class LocalOfflineLlmManager(private val context: Context) {
                 activeDownloadJob = coroutineContext[Job]
                 val request = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "LingYingPlayer/4.0 (Android)")
+                    .header("User-Agent", "LingYingPlayer/${BuildConfig.VERSION_NAME} (Android)")
                     .get()
                     .build()
 

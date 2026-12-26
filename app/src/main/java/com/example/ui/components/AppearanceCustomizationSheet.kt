@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,9 +14,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,15 +28,21 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dock
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.FormatAlignLeft
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.SettingsBrightness
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -43,31 +53,39 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.model.AestheticPreset
 import com.example.model.AppFontStyle
+import com.example.model.CardSurfaceStyle
 import com.example.model.ColorPaletteStyle
 import com.example.model.CornerStyle
 import com.example.model.CoverArtStyle
 import com.example.model.ListDensity
+import com.example.model.LyricsHighlightPreset
+import com.example.model.MiniPlayerStyle
 import com.example.model.PlayerBgStyle
 import com.example.model.RefreshRateMode
 import com.example.model.ThemeMode
 import com.example.model.UiCustomizationConfig
-import com.example.ui.theme.TechMonoFontFamily
+import com.example.model.VisualizerStyle
 import com.example.ui.theme.fontFamilyFor
 import kotlin.math.roundToInt
 
@@ -84,12 +102,24 @@ private val CUSTOM_ACCENT_SWATCHES = listOf(
     0xFF94A3B8L to "冷银灰"
 )
 
+private fun argbToHue(argb: Long): Float {
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(argb.toInt(), hsv)
+    return hsv[0]
+}
+
+private fun hueToArgb(hue: Float): Long {
+    val colorInt = AndroidColor.HSVToColor(floatArrayOf(hue.coerceIn(0f, 360f), 0.72f, 0.96f))
+    return colorInt.toLong() and 0xFFFFFFFFL
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceCustomizationSheet(
     config: UiCustomizationConfig,
     maxSupportedRefreshRateHz: Int,
     onUpdateConfig: ((UiCustomizationConfig) -> UiCustomizationConfig) -> Unit,
+    onResetDefaults: () -> Unit,
     onOpenFloatingLyrics: () -> Unit,
     onOpenScan: () -> Unit,
     onDismiss: () -> Unit
@@ -107,6 +137,8 @@ fun AppearanceCustomizationSheet(
         ColorPaletteStyle.CUSTOM_ACCENT to Color(config.customAccentArgb)
     )
 
+    val currentCustomHue = remember(config.customAccentArgb) { argbToHue(config.customAccentArgb) }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         HighRefreshRateModalEffect(enabled = config.refreshRateMode == RefreshRateMode.HIGH_120HZ)
         Column(
@@ -118,7 +150,7 @@ fun AppearanceCustomizationSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Version & Brand Identity Card
+            // Version & Brand Identity Card (Ultra-HD v5.0 Icon)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = MaterialTheme.shapes.large,
@@ -130,11 +162,11 @@ fun AppearanceCustomizationSheet(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.app_icon_v4_minimal_1798323462628),
-                        contentDescription = "聆影应用图标",
+                        painter = painterResource(R.drawable.ic_app_icon_v5_hd),
+                        contentDescription = "聆影高清应用图标",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(54.dp)
                             .clip(RoundedCornerShape(14.dp))
                     )
                     Column(modifier = Modifier.weight(1f)) {
@@ -156,13 +188,76 @@ fun AppearanceCustomizationSheet(
                             }
                         }
                         Text(
-                            text = "版本 ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · 支持多款中英文字体、自定义配色、黑胶与 120Hz",
+                            text = "版本 ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · 一键主题套装、120Hz 律动频谱、流光卡片与全光谱调色",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
+
+            // 0. One-Tap Curated Aesthetic Presets
+            SectionHeader(
+                icon = Icons.Rounded.Style,
+                title = "一键美学主题套装 (${AestheticPreset.entries.size} 套精选)",
+                subtitle = "点击即可同时切换配色、字体、唱片、频谱与卡片材质，打造专属氛围"
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AestheticPreset.entries.forEach { preset ->
+                    val swatchColor = Color(preset.previewColorArgb)
+                    Surface(
+                        onClick = { onUpdateConfig { preset.buildConfig(it) } },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, swatchColor.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth(0.48f)
+                            .testTag("preset_${preset.name.lowercase()}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(swatchColor, swatchColor.copy(alpha = 0.45f))
+                                            )
+                                        )
+                                        .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape)
+                                )
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = preset.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
 
             // 1. 120Hz High Refresh Rate Card
             SectionHeader(
@@ -184,7 +279,71 @@ fun AppearanceCustomizationSheet(
 
             HorizontalDivider()
 
-            // 2. Global App Fonts (9 Curated Fonts!)
+            // 2. 120Hz Audio Visualizer & Cover Glow
+            SectionHeader(
+                icon = Icons.Rounded.GraphicEq,
+                title = "120Hz 音频律动频谱动效",
+                subtitle = "在沉浸音乐播放页实时渲染 GPU 加速的声波与律动光环"
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VisualizerStyle.entries.forEach { style ->
+                    OptionCard(
+                        title = style.label,
+                        subtitle = style.desc,
+                        selected = config.visualizerStyle == style,
+                        onClick = { onUpdateConfig { it.copy(visualizerStyle = style) } },
+                        modifier = Modifier.testTag("visualizer_${style.name.lowercase()}")
+                    )
+                }
+            }
+
+            TogglePreferenceRow(
+                title = "专辑封面呼吸流光描边",
+                subtitle = "为黑胶唱片与封面卡片添加柔和的主题色边缘光环",
+                checked = config.coverBorderGlow,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(coverBorderGlow = v) } }
+            )
+
+            HorizontalDivider()
+
+            // 3. Mini Player Style & Card Surface Material
+            SectionHeader(
+                icon = Icons.Rounded.Dock,
+                title = "底部迷你播放条外观",
+                subtitle = "自定义主界面底部的常驻音乐控制条形态"
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MiniPlayerStyle.entries.forEach { style ->
+                    OptionCard(
+                        title = style.label,
+                        subtitle = style.desc,
+                        selected = config.miniPlayerStyle == style,
+                        onClick = { onUpdateConfig { it.copy(miniPlayerStyle = style) } },
+                        modifier = Modifier.testTag("mini_player_${style.name.lowercase()}")
+                    )
+                }
+            }
+
+            SectionHeader(
+                icon = Icons.Rounded.Layers,
+                title = "卡片材质与表面质感",
+                subtitle = "切换音乐库与视频库卡片的实体、微玻璃流光描边或极简无框风格"
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CardSurfaceStyle.entries.forEach { style ->
+                    OptionCard(
+                        title = style.label,
+                        subtitle = style.desc,
+                        selected = config.cardSurfaceStyle == style,
+                        onClick = { onUpdateConfig { it.copy(cardSurfaceStyle = style) } },
+                        modifier = Modifier.testTag("card_surface_${style.name.lowercase()}")
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            // 4. Global App Fonts (9 Curated Fonts!)
             SectionHeader(
                 icon = Icons.Rounded.FontDownload,
                 title = "全应用字体风格 (${AppFontStyle.entries.size} 款)",
@@ -274,7 +433,7 @@ fun AppearanceCustomizationSheet(
 
             HorizontalDivider()
 
-            // 3. Theme Brightness Mode (including AMOLED Pure Black)
+            // 5. Theme Brightness Mode (including AMOLED Pure Black)
             SectionHeader(
                 icon = Icons.Rounded.DarkMode,
                 title = "明暗背景风格",
@@ -334,11 +493,11 @@ fun AppearanceCustomizationSheet(
 
             HorizontalDivider()
 
-            // 4. 10 Color Palettes + Custom Accent Picker
+            // 6. 10 Color Palettes + Custom Accent Swatches + 360° Hue Spectrum Slider
             SectionHeader(
                 icon = Icons.Rounded.Palette,
                 title = "主题色板 (${ColorPaletteStyle.entries.size} 种方案)",
-                subtitle = "含 8 套声学配色、系统壁纸动态取色与完全自定义主色"
+                subtitle = "含 8 套声学配色、系统壁纸动态取色与全光谱自由调色"
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ColorPaletteStyle.entries.forEach { style ->
@@ -389,12 +548,23 @@ fun AppearanceCustomizationSheet(
             }
 
             if (config.colorPalette == ColorPaletteStyle.CUSTOM_ACCENT) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "挑选您的专属主题色",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.ColorLens,
+                            contentDescription = null,
+                            tint = Color(config.customAccentArgb),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            "精选色卡与 360° 全光谱自由调色",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -424,12 +594,43 @@ fun AppearanceCustomizationSheet(
                             }
                         }
                     }
+                    // Rainbow spectrum bar preview
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFFFF4D4D),
+                                        Color(0xFFFFD64D),
+                                        Color(0xFF4DFF88),
+                                        Color(0xFF4DE8FF),
+                                        Color(0xFF5C6BFF),
+                                        Color(0xFFE04DFF),
+                                        Color(0xFFFF4D4D)
+                                    )
+                                )
+                            )
+                    )
+                    Smooth120HzLabeledSlider(
+                        title = "无级色相环 (0° ~ 360°)",
+                        subtitle = "拖动微调任意专属主色调，120Hz 跟手响应",
+                        value = currentCustomHue,
+                        valueRange = 0f..360f,
+                        valueFormatter = { "${it.roundToInt()}°" },
+                        onCommit = { hue ->
+                            val newArgb = hueToArgb(hue)
+                            onUpdateConfig { it.copy(customAccentArgb = newArgb) }
+                        }
+                    )
                 }
             }
 
             HorizontalDivider()
 
-            // 5. Player Stage & Background Customization
+            // 7. Player Stage & Background Customization
             SectionHeader(
                 icon = Icons.Rounded.Album,
                 title = "沉浸播放器唱片与背景",
@@ -483,7 +684,8 @@ fun AppearanceCustomizationSheet(
                 onCommit = { v -> onUpdateConfig { it.copy(ambientGlowIntensity = v) } }
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Advanced Full-Screen Lyrics Aesthetics
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Smooth120HzLabeledSlider(
                     title = "全屏歌词高亮字号",
                     subtitle = "调节同步歌词当前高亮句的阅读大小",
@@ -492,6 +694,53 @@ fun AppearanceCustomizationSheet(
                     valueFormatter = { "${it.roundToInt()} sp" },
                     onCommit = { v -> onUpdateConfig { it.copy(lyricsFontSizeSp = v) } }
                 )
+                Smooth120HzLabeledSlider(
+                    title = "全屏歌词行距与呼吸感",
+                    subtitle = "调节歌词上下句之间的留白间距 (1.0x ~ 1.8x)",
+                    value = config.lyricsLineSpacing,
+                    valueRange = 1.0f..1.8f,
+                    valueFormatter = { String.format("%.2fx", it) },
+                    onCommit = { v -> onUpdateConfig { it.copy(lyricsLineSpacing = v) } }
+                )
+                Text(
+                    text = "当前歌词高亮色彩",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LyricsHighlightPreset.entries.forEach { preset ->
+                        val selected = config.lyricsHighlightPreset == preset
+                        val dotColor = if (preset == LyricsHighlightPreset.FOLLOW_THEME) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color(preset.argb)
+                        }
+                        Surface(
+                            onClick = { onUpdateConfig { it.copy(lyricsHighlightPreset = preset) } },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.testTag("lyrics_highlight_${preset.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                        .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape)
+                                )
+                                Text(preset.label, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
                         onClick = { onUpdateConfig { it.copy(lyricsCenterAlign = true) } },
@@ -532,7 +781,7 @@ fun AppearanceCustomizationSheet(
 
             HorizontalDivider()
 
-            // 6. Corner Radius & List Density
+            // 8. Corner Radius & List Density
             SectionHeader(
                 icon = Icons.Rounded.RoundedCorner,
                 title = "界面圆角风格",
@@ -569,7 +818,7 @@ fun AppearanceCustomizationSheet(
 
             HorizontalDivider()
 
-            // 7. Granular Display Switches
+            // 9. Granular Display Switches
             SectionHeader(
                 icon = Icons.Rounded.Tune,
                 title = "细节显示开关",
@@ -619,6 +868,18 @@ fun AppearanceCustomizationSheet(
                         onOpenScan()
                     }
             )
+
+            OutlinedButton(
+                onClick = onResetDefaults,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("reset_appearance_defaults_button")
+            ) {
+                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("恢复默认外观配置")
+            }
         }
     }
 }

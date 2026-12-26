@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -38,6 +39,14 @@ class FloatingLyricsService : Service() {
     private var playPauseBtn: ImageButton? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var controlsVisible = false
+    private var lastAppliedBgAlpha = -1f
+
+    private data class OverlayRenderSnapshot(
+        val lineText: String,
+        val subText: String?,
+        val isPlaying: Boolean,
+        val config: FloatingLyricsConfig
+    )
 
     private val colorPresets = intArrayOf(
         Color.parseColor("#F8FAFF"), // 冰川白
@@ -206,30 +215,35 @@ class FloatingLyricsService : Service() {
         val coordinator = (application as LingYingApplication).container.playbackCoordinator
         serviceScope.launch {
             combine(coordinator.state, coordinator.floatingConfig) { playback, config ->
-                playback to config
-            }.collect { (playback, config) ->
                 val lineText = playback.currentLyricText.ifBlank {
                     playback.currentTrack?.let { "${it.title} - ${it.artist}" } ?: "聆影 · 暂无播放曲目"
                 }
                 val subText = playback.currentLyricTranslation
                     ?: playback.lyrics.lines.getOrNull(playback.activeLyricIndex + 1)?.text
-
+                OverlayRenderSnapshot(
+                    lineText = lineText,
+                    subText = subText,
+                    isPlaying = playback.isPlaying,
+                    config = config
+                )
+            }.distinctUntilChanged().collect { snap ->
+                val config = snap.config
                 primaryLyricView?.apply {
-                    text = lineText
+                    text = snap.lineText
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, config.fontSizeSp.coerceIn(12f, 26f))
                     val presetIdx = config.colorPreset.coerceIn(0, colorPresets.lastIndex)
                     setTextColor(colorPresets[presetIdx])
                 }
                 secondaryLyricView?.apply {
-                    if (!subText.isNullOrBlank()) {
-                        text = subText
+                    if (!snap.subText.isNullOrBlank()) {
+                        text = snap.subText
                         visibility = View.VISIBLE
                     } else {
                         visibility = View.GONE
                     }
                 }
                 playPauseBtn?.setImageResource(
-                    if (playback.isPlaying) android.R.drawable.ic_media_pause
+                    if (snap.isPlaying) android.R.drawable.ic_media_pause
                     else android.R.drawable.ic_media_play
                 )
                 applyOverlayConfig(config)
@@ -240,7 +254,10 @@ class FloatingLyricsService : Service() {
     private fun applyOverlayConfig(config: FloatingLyricsConfig) {
         val outer = rootContainer ?: return
         val inner = outer.getChildAt(0) ?: return
-        inner.background = createPillBackground(config.bgAlpha)
+        if (abs(config.bgAlpha - lastAppliedBgAlpha) > 0.005f) {
+            lastAppliedBgAlpha = config.bgAlpha
+            inner.background = createPillBackground(config.bgAlpha)
+        }
         val params = layoutParams ?: return
         val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN

@@ -346,7 +346,7 @@ class PlaybackCoordinator(
         val updatedLyrics = _state.value.lyrics.copy(offsetMs = newOffset)
         val idx = LrcParser.findActiveIndex(updatedLyrics.lines, _state.value.positionMs, newOffset)
         _state.update { it.copy(lyrics = updatedLyrics, activeLyricIndex = idx) }
-        scope.launch { repository.updateLyricsOffset(track.uri, newOffset) }
+        scope.launch { repository.updateLyricsOffset(track.uri, newOffset, updatedLyrics.rawText) }
     }
 
     // Sleep Timer (定时关闭)
@@ -381,16 +381,19 @@ class PlaybackCoordinator(
                 }
             }
             if (isActive) {
-                // Smooth brief fade out before pausing
+                // Smooth brief fade out before pausing, always restoring original volume even if cancelled mid-fade
                 val ctrl = mediaController
                 if (ctrl != null && ctrl.isPlaying) {
                     val originalVol = ctrl.volume
-                    for (step in 5 downTo 1) {
-                        ctrl.volume = originalVol * (step / 5f)
-                        delay(200L)
+                    try {
+                        for (step in 5 downTo 1) {
+                            ctrl.volume = originalVol * (step / 5f)
+                            delay(200L)
+                        }
+                        ctrl.pause()
+                    } finally {
+                        ctrl.volume = originalVol
                     }
-                    ctrl.pause()
-                    ctrl.volume = originalVol
                 }
                 onExternalVideoSleepStop?.invoke()
                 cancelSleepTimer()
@@ -450,7 +453,28 @@ class PlaybackCoordinator(
     private fun syncFromController(controller: MediaController) {
         val currentIdx = controller.currentMediaItemIndex
         val currentMediaId = controller.currentMediaItem?.mediaId
-        val queue = _state.value.queue
+        var queue = _state.value.queue
+        if (queue.isEmpty() && controller.mediaItemCount > 0) {
+            queue = (0 until controller.mediaItemCount).map { idx ->
+                val item = controller.getMediaItemAt(idx)
+                val meta = item.mediaMetadata
+                MediaFile(
+                    uri = item.mediaId.ifBlank { item.localConfiguration?.uri?.toString().orEmpty() },
+                    title = meta.title?.toString()?.ifBlank { "未知曲目" } ?: "未知曲目",
+                    artist = meta.artist?.toString()?.ifBlank { "未知歌手" } ?: "未知歌手",
+                    album = meta.albumTitle?.toString()?.ifBlank { "未知专辑" } ?: "未知专辑",
+                    folderName = "本地音乐",
+                    durationMs = if (idx == currentIdx) controller.duration.coerceAtLeast(0L) else 0L,
+                    sizeBytes = 0L,
+                    dateAddedSec = 0L,
+                    mimeType = "audio/*",
+                    extension = "",
+                    isLossless = false,
+                    kind = com.example.model.MediaKind.AUDIO,
+                    albumArtUri = meta.artworkUri?.toString()
+                )
+            }
+        }
         val matchedTrack = queue.getOrNull(currentIdx)
             ?: queue.firstOrNull { it.uri == currentMediaId }
             ?: _state.value.currentTrack
@@ -460,6 +484,7 @@ class PlaybackCoordinator(
 
         _state.update { st ->
             st.copy(
+                queue = queue,
                 currentIndex = currentIdx,
                 currentTrack = matchedTrack,
                 isPlaying = controller.isPlaying,

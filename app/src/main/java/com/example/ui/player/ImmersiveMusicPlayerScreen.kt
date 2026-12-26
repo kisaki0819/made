@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,8 +68,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -85,8 +84,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -102,10 +107,12 @@ import androidx.palette.graphics.Palette
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.CoverArtStyle
+import com.example.model.LyricsHighlightPreset
 import com.example.model.MediaFile
 import com.example.model.PlayerBgStyle
 import com.example.model.RepeatMode
 import com.example.model.UiCustomizationConfig
+import com.example.model.VisualizerStyle
 import com.example.model.formatDuration
 import com.example.player.AudioPlaybackUiState
 import com.example.ui.components.HighRefreshRateModalEffect
@@ -115,6 +122,8 @@ import com.example.ui.theme.fontFamilyFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -153,17 +162,25 @@ fun ImmersiveMusicPlayerScreen(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
 
-    // Continuous 120Hz GPU-accelerated vinyl rotation preserving angle across pause/resume
+    // Continuous 120Hz GPU-accelerated vinyl rotation & audio visualizer phase
     var vinylRotationDeg by remember { mutableFloatStateOf(0f) }
+    var visualizerPhase by remember { mutableFloatStateOf(0f) }
     val spinSpeedMultiplier = customization.vinylSpinSpeed.coerceIn(0.4f, 2.5f)
-    LaunchedEffect(playbackState.isPlaying, customization.coverArtStyle, spinSpeedMultiplier) {
-        if (playbackState.isPlaying && customization.coverArtStyle == CoverArtStyle.VINYL_DISC) {
+    val needsVisualizerClock = customization.visualizerStyle != VisualizerStyle.NONE
+    val needsVinylClock = customization.coverArtStyle == CoverArtStyle.VINYL_DISC
+    LaunchedEffect(playbackState.isPlaying, needsVinylClock, needsVisualizerClock, spinSpeedMultiplier) {
+        if (playbackState.isPlaying && (needsVinylClock || needsVisualizerClock)) {
             var lastFrameNs = 0L
             while (isActive) {
                 withFrameNanos { frameTimeNs ->
                     if (lastFrameNs != 0L) {
-                        val deltaSec = (frameTimeNs - lastFrameNs) / 1_000_000_000f
-                        vinylRotationDeg = (vinylRotationDeg + deltaSec * 18f * spinSpeedMultiplier) % 360f
+                        val deltaSec = ((frameTimeNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                        if (needsVinylClock) {
+                            vinylRotationDeg = (vinylRotationDeg + deltaSec * 18f * spinSpeedMultiplier) % 360f
+                        }
+                        if (needsVisualizerClock) {
+                            visualizerPhase = (visualizerPhase + deltaSec * 4.2f) % (2f * PI.toFloat() * 100f)
+                        }
                     }
                     lastFrameNs = frameTimeNs
                 }
@@ -217,6 +234,11 @@ fun ImmersiveMusicPlayerScreen(
 
     val glowAlpha = customization.ambientGlowIntensity.coerceIn(0.2f, 1.0f)
     val accentPrimary = MaterialTheme.colorScheme.primary
+    val activeLyricColor = if (customization.lyricsHighlightPreset == LyricsHighlightPreset.FOLLOW_THEME) {
+        accentPrimary
+    } else {
+        Color(customization.lyricsHighlightPreset.argb)
+    }
     val lyricsFontFamily = remember(customization.lyricsFont) {
         fontFamilyFor(customization.lyricsFont)
     }
@@ -358,60 +380,112 @@ fun ImmersiveMusicPlayerScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            when (customization.coverArtStyle) {
-                                CoverArtStyle.VINYL_DISC -> {
-                                    VinylArtworkStage(
-                                        artUri = track?.albumArtUri,
-                                        rotationDeg = vinylRotationDeg,
-                                        scale = artScale,
-                                        onClick = { showFullLyrics = true }
-                                    )
-                                }
-                                CoverArtStyle.IMMERSIVE_LARGE -> {
-                                    Box(
+                            val coverGlowBrush = Brush.linearGradient(
+                                listOf(
+                                    accentPrimary.copy(alpha = 0.78f),
+                                    Color.White.copy(alpha = 0.32f),
+                                    animatedAmbient.copy(alpha = 0.85f)
+                                )
+                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (customization.visualizerStyle == VisualizerStyle.PULSE_RING) {
+                                    PulseRingVisualizerOverlay(
+                                        phase = visualizerPhase,
+                                        isPlaying = playbackState.isPlaying,
+                                        accentColor = accentPrimary,
                                         modifier = Modifier
                                             .fillMaxWidth(0.92f)
                                             .aspectRatio(1f)
-                                            .scale(artScale)
-                                            .shadow(28.dp, RoundedCornerShape(24.dp))
-                                            .clip(RoundedCornerShape(24.dp))
-                                            .clickable { showFullLyrics = true }
-                                            .testTag("player_artwork_box")
-                                    ) {
-                                        AsyncImage(
-                                            model = track?.albumArtUri ?: R.drawable.img_default_album_art_1798315194686,
-                                            contentDescription = "专辑封面，点击查看同步歌词",
-                                            placeholder = painterResource(R.drawable.img_default_album_art_1798315194686),
-                                            error = painterResource(R.drawable.img_default_album_art_1798315194686),
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                when (customization.coverArtStyle) {
+                                    CoverArtStyle.VINYL_DISC -> {
+                                        VinylArtworkStage(
+                                            artUri = track?.albumArtUri,
+                                            rotationDeg = vinylRotationDeg,
+                                            scale = artScale,
+                                            showBorderGlow = customization.coverBorderGlow,
+                                            glowColor = accentPrimary,
+                                            onClick = { showFullLyrics = true }
                                         )
                                     }
-                                }
-                                CoverArtStyle.ROUNDED_CARD -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(0.8f)
-                                            .aspectRatio(1f)
-                                            .scale(artScale)
-                                            .shadow(24.dp, RoundedCornerShape(customization.cornerStyle.cardDp.dp))
-                                            .clip(RoundedCornerShape(customization.cornerStyle.cardDp.dp))
-                                            .clickable { showFullLyrics = true }
-                                            .testTag("player_artwork_box")
-                                    ) {
-                                        AsyncImage(
-                                            model = track?.albumArtUri ?: R.drawable.img_default_album_art_1798315194686,
-                                            contentDescription = "专辑封面，点击查看同步歌词",
-                                            placeholder = painterResource(R.drawable.img_default_album_art_1798315194686),
-                                            error = painterResource(R.drawable.img_default_album_art_1798315194686),
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
+                                    CoverArtStyle.IMMERSIVE_LARGE -> {
+                                        val shape = RoundedCornerShape(24.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.9f)
+                                                .aspectRatio(1f)
+                                                .scale(artScale)
+                                                .shadow(28.dp, shape)
+                                                .clip(shape)
+                                                .then(
+                                                    if (customization.coverBorderGlow) Modifier.border(2.dp, coverGlowBrush, shape)
+                                                    else Modifier
+                                                )
+                                                .clickable { showFullLyrics = true }
+                                                .testTag("player_artwork_box")
+                                        ) {
+                                            AsyncImage(
+                                                model = track?.albumArtUri ?: R.drawable.img_default_album_art_1798315194686,
+                                                contentDescription = "专辑封面，点击查看同步歌词",
+                                                placeholder = painterResource(R.drawable.img_default_album_art_1798315194686),
+                                                error = painterResource(R.drawable.img_default_album_art_1798315194686),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
+                                    CoverArtStyle.ROUNDED_CARD -> {
+                                        val shape = RoundedCornerShape(customization.cornerStyle.cardDp.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.78f)
+                                                .aspectRatio(1f)
+                                                .scale(artScale)
+                                                .shadow(24.dp, shape)
+                                                .clip(shape)
+                                                .then(
+                                                    if (customization.coverBorderGlow) Modifier.border(2.dp, coverGlowBrush, shape)
+                                                    else Modifier
+                                                )
+                                                .clickable { showFullLyrics = true }
+                                                .testTag("player_artwork_box")
+                                        ) {
+                                            AsyncImage(
+                                                model = track?.albumArtUri ?: R.drawable.img_default_album_art_1798315194686,
+                                                contentDescription = "专辑封面，点击查看同步歌词",
+                                                placeholder = painterResource(R.drawable.img_default_album_art_1798315194686),
+                                                error = painterResource(R.drawable.img_default_album_art_1798315194686),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
                                     }
                                 }
                             }
 
-                            Spacer(Modifier.height(16.dp))
+                            if (customization.visualizerStyle == VisualizerStyle.GLOW_BARS ||
+                                customization.visualizerStyle == VisualizerStyle.SMOOTH_WAVE
+                            ) {
+                                Spacer(Modifier.height(10.dp))
+                                AudioVisualizerStrip(
+                                    style = customization.visualizerStyle,
+                                    phase = visualizerPhase,
+                                    isPlaying = playbackState.isPlaying,
+                                    accentColor = accentPrimary,
+                                    secondaryColor = animatedAmbient,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.92f)
+                                        .height(34.dp)
+                                )
+                            } else {
+                                Spacer(Modifier.height(16.dp))
+                            }
+
+                            Spacer(Modifier.height(6.dp))
 
                             // Live synced lyrics preview with quick recognize shortcut
                             Surface(
@@ -435,7 +509,7 @@ fun ImmersiveMusicPlayerScreen(
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontFamily = lyricsFontFamily
                                             ),
-                                            color = Color.White,
+                                            color = activeLyricColor,
                                             textAlign = TextAlign.Center,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -812,11 +886,13 @@ private fun VinylArtworkStage(
     artUri: String?,
     rotationDeg: Float,
     scale: Float,
+    showBorderGlow: Boolean,
+    glowColor: Color,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .fillMaxWidth(0.76f)
+            .fillMaxWidth(0.75f)
             .aspectRatio(1f)
             .scale(scale)
             .graphicsLayer { rotationZ = rotationDeg }
@@ -832,7 +908,22 @@ private fun VinylArtworkStage(
                     )
                 )
             )
-            .border(3.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .border(
+                width = if (showBorderGlow) 2.5.dp else 3.dp,
+                brush = if (showBorderGlow) {
+                    Brush.sweepGradient(
+                        listOf(
+                            glowColor.copy(alpha = 0.85f),
+                            Color.White.copy(alpha = 0.25f),
+                            glowColor.copy(alpha = 0.35f),
+                            glowColor.copy(alpha = 0.85f)
+                        )
+                    )
+                } else {
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.14f)))
+                },
+                shape = CircleShape
+            )
             .clickable { onClick() }
             .testTag("player_artwork_box"),
         contentAlignment = Alignment.Center
@@ -862,6 +953,125 @@ private fun VinylArtworkStage(
                 .background(Color(0xFF0B0E17))
                 .border(2.dp, Color.White.copy(alpha = 0.4f), CircleShape)
         )
+    }
+}
+
+@Composable
+private fun PulseRingVisualizerOverlay(
+    phase: Float,
+    isPlaying: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val baseRadius = size.minDimension * 0.38f
+        val maxExtra = size.minDimension * 0.12f
+        val ringCount = 3
+        for (i in 0 until ringCount) {
+            val offset = (phase * 0.35f + i / ringCount.toFloat()) % 1f
+            val pulse = if (isPlaying) offset else 0.25f + i * 0.22f
+            val radius = baseRadius + pulse * maxExtra
+            val alpha = ((1f - pulse) * (if (isPlaying) 0.42f else 0.16f)).coerceIn(0f, 0.45f)
+            drawCircle(
+                color = accentColor.copy(alpha = alpha),
+                radius = radius,
+                center = center,
+                style = Stroke(width = 2.5.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
+private fun AudioVisualizerStrip(
+    style: VisualizerStyle,
+    phase: Float,
+    isPlaying: Boolean,
+    accentColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+
+        when (style) {
+            VisualizerStyle.GLOW_BARS -> {
+                val barCount = 28
+                val gap = w / (barCount * 2.1f)
+                val barWidth = ((w - gap * (barCount - 1)) / barCount).coerceAtLeast(2.dp.toPx())
+                val brush = Brush.verticalGradient(
+                    colors = listOf(
+                        accentColor,
+                        Color.White.copy(alpha = 0.82f),
+                        secondaryColor.copy(alpha = 0.75f)
+                    )
+                )
+                for (i in 0 until barCount) {
+                    val normCenter = 1f - kotlin.math.abs((i - (barCount - 1) / 2f) / (barCount / 2f))
+                    val wave1 = sin(phase * 1.15f + i * 0.58f)
+                    val wave2 = sin(phase * 1.85f - i * 0.37f)
+                    val amplitude = if (isPlaying) {
+                        ((wave1 * 0.5f + wave2 * 0.5f) * 0.5f + 0.5f) * (0.32f + 0.68f * normCenter)
+                    } else {
+                        0.12f + 0.14f * normCenter
+                    }
+                    val barHeight = (h * amplitude).coerceIn(4.dp.toPx(), h)
+                    val left = i * (barWidth + gap)
+                    val top = (h - barHeight) / 2f
+                    drawRoundRect(
+                        brush = brush,
+                        topLeft = Offset(left, top),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                        alpha = if (isPlaying) 0.9f else 0.35f
+                    )
+                }
+            }
+            VisualizerStyle.SMOOTH_WAVE -> {
+                val steps = 48
+                val midY = h / 2f
+                val path1 = Path()
+                val path2 = Path()
+                for (s in 0..steps) {
+                    val t = s / steps.toFloat()
+                    val x = t * w
+                    val envelope = sin(t * PI).toFloat()
+                    val amp1 = if (isPlaying) h * 0.42f * envelope else h * 0.08f * envelope
+                    val amp2 = if (isPlaying) h * 0.32f * envelope else h * 0.05f * envelope
+                    val y1 = midY + sin(t * 10f + phase * 1.2f) * amp1
+                    val y2 = midY + sin(t * 7.5f - phase * 1.55f) * amp2
+                    if (s == 0) {
+                        path1.moveTo(x, y1)
+                        path2.moveTo(x, y2)
+                    } else {
+                        path1.lineTo(x, y1)
+                        path2.lineTo(x, y2)
+                    }
+                }
+                drawPath(
+                    path = path2,
+                    color = secondaryColor.copy(alpha = if (isPlaying) 0.58f else 0.22f),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawPath(
+                    path = path1,
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            accentColor.copy(alpha = 0.2f),
+                            accentColor,
+                            Color.White.copy(alpha = 0.9f),
+                            accentColor,
+                            accentColor.copy(alpha = 0.2f)
+                        )
+                    ),
+                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+            else -> Unit
+        }
     }
 }
 
@@ -1004,10 +1214,16 @@ private fun FullLyricsStage(
                 }
             }
         } else {
+            val lineSpacingFactor = customization.lyricsLineSpacing.coerceIn(1.0f, 1.8f)
+            val highlightColor = if (customization.lyricsHighlightPreset == LyricsHighlightPreset.FOLLOW_THEME) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                Color(customization.lyricsHighlightPreset.argb)
+            }
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(vertical = 80.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy((15f * lineSpacingFactor).dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -1033,9 +1249,10 @@ private fun FullLyricsStage(
                             text = line.text,
                             fontFamily = lyricsFontFamily,
                             fontSize = if (isActive) activeSp.sp else (activeSp - 4.5f).coerceAtLeast(13f).sp,
-                            lineHeight = if (isActive) (activeSp + 9f).sp else (activeSp + 3f).sp,
+                            lineHeight = if (isActive) (activeSp * (lineSpacingFactor + 0.16f)).sp
+                            else ((activeSp - 4.5f).coerceAtLeast(13f) * (lineSpacingFactor + 0.12f)).sp,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isActive) Color.White else Color.White.copy(alpha = 0.45f),
+                            color = if (isActive) highlightColor else Color.White.copy(alpha = 0.45f),
                             textAlign = textAlign
                         )
                         if (customization.showLyricsTranslation && !line.translation.isNullOrBlank()) {

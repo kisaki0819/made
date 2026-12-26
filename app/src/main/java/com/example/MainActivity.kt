@@ -467,6 +467,7 @@ private fun LingYingAppShell(
                             Column {
                                 MiniMusicPlayerBar(
                                     playbackState = playbackState,
+                                    customization = customization,
                                     onOpenFullPlayer = { showFullMusicPlayer = true },
                                     onTogglePlayPause = { viewModel.coordinator.togglePlayPause() },
                                     onSkipNext = { viewModel.coordinator.skipNext() },
@@ -598,6 +599,7 @@ private fun LingYingAppShell(
                                     searchQuery = videoSearch,
                                     sortOrder = videoSortOrder,
                                     isGridMode = videoGridMode,
+                                    customization = customization,
                                     hasMediaPermission = hasMediaPermission,
                                     onRequestPermission = { requestRequiredMediaPermissions() },
                                     onSelectCategory = viewModel::selectVideoCategory,
@@ -734,6 +736,7 @@ private fun LingYingAppShell(
             config = customization,
             maxSupportedRefreshRateHz = maxSupportedRefreshRateHz,
             onUpdateConfig = viewModel::updateUiCustomization,
+            onResetDefaults = viewModel::resetUiCustomization,
             onOpenFloatingLyrics = {
                 hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
                 showFloatingLyricsSheet = true
@@ -762,8 +765,6 @@ private fun LingYingAppShell(
             onUpdateTranslationConfig = viewModel::updateTranslationConfig,
             onSaveTranslationConfig = viewModel::saveTranslationConfigWithToast,
             onTranslateTrack = { track, cfg -> viewModel.translateTrackLyrics(track, cfg, forceReTranslate = true) },
-            onDownloadOfflinePack = viewModel::downloadOfflineLanguagePack,
-            onDeleteOfflinePack = viewModel::deleteOfflineLanguagePack,
             onDownloadOfflineLlm = viewModel::downloadOfflineLlmPreset,
             onCancelOfflineLlmDownload = viewModel::cancelOfflineLlmDownload,
             onDeleteOfflineLlm = viewModel::deleteOfflineLlmPreset,

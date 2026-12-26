@@ -96,14 +96,18 @@ fun PlaylistsScreen(
     onPlayVideoList: (List<MediaFile>, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
+    var selectedPlaylistId by remember { mutableStateOf<Long?>(null) }
     var showRecentDetail by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
     var showAddMediaPickerFor by remember { mutableStateOf<PlaylistSummary?>(null) }
 
+    val selectedPlaylist = remember(playlists, selectedPlaylistId) {
+        selectedPlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }
+    }
+
     BackHandler(enabled = selectedPlaylist != null || showRecentDetail) {
-        selectedPlaylist = null
+        selectedPlaylistId = null
         showRecentDetail = false
     }
 
@@ -142,7 +146,7 @@ fun PlaylistsScreen(
             subtitle = currentDetail.description.ifBlank { "共 ${items.size} 项媒体" },
             items = items,
             canEdit = true,
-            onBack = { selectedPlaylist = null },
+            onBack = { selectedPlaylistId = null },
             onAddMediaClick = { showAddMediaPickerFor = currentDetail },
             onRemoveItem = { media -> onRemoveItemFromPlaylist(currentDetail.id, media.uri) },
             onMoveItem = { from, to -> onMovePlaylistItem(currentDetail.id, items, from, to) },
@@ -255,7 +259,7 @@ fun PlaylistsScreen(
                 items(playlists, key = { it.id }, contentType = { "playlist_card" }) { playlist ->
                     PlaylistCardRow(
                         playlist = playlist,
-                        onClick = { selectedPlaylist = playlist },
+                        onClick = { selectedPlaylistId = playlist.id },
                         onRename = { editingPlaylist = playlist },
                         onDelete = { onDeletePlaylist(playlist.id) }
                     )

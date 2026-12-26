@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -59,8 +60,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +71,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +107,7 @@ import com.example.model.SleepTimerState
 import com.example.model.TrackOption
 import com.example.model.VideoResizeMode
 import com.example.model.formatDuration
+import com.example.ui.components.HighRefreshRateModalEffect
 import com.example.ui.components.MediaSpecsDialog
 import com.example.ui.components.Smooth120HzSlider
 import com.example.ui.components.PlaybackSpeedSheet
@@ -184,16 +185,29 @@ fun VideoPlayerScreen(
             }
     }
 
+    val latestVideo by rememberUpdatedState(currentVideo)
+    var savedOnExit by remember { mutableStateOf(false) }
+
+    fun saveCurrentVideoProgressOnce() {
+        if (!savedOnExit) {
+            savedOnExit = true
+            val activeVid = videos.getOrNull(exoPlayer.currentMediaItemIndex) ?: latestVideo
+            activeVid?.let { onSaveProgress(it.uri, exoPlayer.currentPosition.coerceAtLeast(0L)) }
+        }
+    }
+
     fun exitPlayer() {
-        currentVideo?.let { onSaveProgress(it.uri, exoPlayer.currentPosition) }
+        saveCurrentVideoProgressOnce()
         onClose()
     }
 
     BackHandler { exitPlayer() }
 
-    // Hide system bars for true immersive original-quality viewing
+    // Hide system bars for true immersive original-quality viewing & restore brightness on exit
     DisposableEffect(activity, view) {
         val window = activity?.window
+        val initialBrightness = window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         val controller = if (window != null) WindowCompat.getInsetsController(window, view) else null
         controller?.apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -203,8 +217,13 @@ fun VideoPlayerScreen(
 
         onDispose {
             onRegisterSleepCallback(null)
-            currentVideo?.let { onSaveProgress(it.uri, exoPlayer.currentPosition) }
+            saveCurrentVideoProgressOnce()
             exoPlayer.release()
+            window?.let { win ->
+                val lp = win.attributes
+                lp.screenBrightness = initialBrightness
+                win.attributes = lp
+            }
             controller?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
@@ -412,8 +431,9 @@ fun VideoPlayerScreen(
         // Gesture / 2.0x Fast-Forward Feedback Pill
         val activeToast = if (isLongPressFastForward) "2.0x 快进播放中" else gestureHudText
         LaunchedEffect(gestureHudText) {
-            if (gestureHudText != null && gestureHudText!!.startsWith("快")) {
-                delay(900L)
+            val text = gestureHudText
+            if (text != null && (text.startsWith("快") || text.startsWith("画面"))) {
+                delay(1000L)
                 gestureHudText = null
             }
         }
@@ -738,6 +758,7 @@ fun VideoPlayerScreen(
 
     if (showTracksSheet) {
         ModalBottomSheet(onDismissRequest = { showTracksSheet = false }) {
+            HighRefreshRateModalEffect()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

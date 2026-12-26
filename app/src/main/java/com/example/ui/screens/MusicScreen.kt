@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,6 +93,7 @@ import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
 import com.example.model.AutoBatchLyricsProgress
+import com.example.model.CardSurfaceStyle
 import com.example.model.CustomSongCategory
 import com.example.model.MediaFile
 import com.example.model.MusicCategory
@@ -428,7 +430,8 @@ fun MusicScreen(
                         FeatureShortcutPill(
                             icon = Icons.Rounded.Translate,
                             title = "自动识词/翻译",
-                            caption = "离线翻译·DeepSeek",
+                            caption = "双语直搜·离线大模型",
+                            cardStyle = customization.cardSurfaceStyle,
                             onClick = onOpenGlobalAutoLyricsCenter
                         )
                     }
@@ -437,14 +440,16 @@ fun MusicScreen(
                             icon = Icons.Rounded.Category,
                             title = "自定义分类",
                             caption = "按心情/曲风归类",
+                            cardStyle = customization.cardSurfaceStyle,
                             onClick = { onSelectCategory(MusicCategory.CUSTOM) }
                         )
                     }
                     item(key = "quick_appearance") {
                         FeatureShortcutPill(
                             icon = Icons.Rounded.Palette,
-                            title = "外观与字体",
-                            caption = "9款字体·配色·120Hz",
+                            title = "外观工坊",
+                            caption = "套装·频谱·120Hz",
+                            cardStyle = customization.cardSurfaceStyle,
                             onClick = onOpenSettings
                         )
                     }
@@ -453,6 +458,7 @@ fun MusicScreen(
                             icon = Icons.Rounded.Radar,
                             title = "本地扫描",
                             caption = "全机/自定义目录",
+                            cardStyle = customization.cardSurfaceStyle,
                             onClick = onOpenScanSheet
                         )
                     }
@@ -461,6 +467,7 @@ fun MusicScreen(
                             icon = Icons.Rounded.Subtitles,
                             title = "桌面歌词",
                             caption = "跨应用悬浮同步",
+                            cardStyle = customization.cardSurfaceStyle,
                             onClick = onOpenFloatingLyrics
                         )
                     }
@@ -469,6 +476,7 @@ fun MusicScreen(
                             icon = Icons.Rounded.Timer,
                             title = "定时关闭",
                             caption = if (sleepTimer.isActive) "计时已开启" else "到点渐弱暂停",
+                            cardStyle = customization.cardSurfaceStyle,
                             onClick = onOpenSleepTimer
                         )
                     }
@@ -526,6 +534,7 @@ fun MusicScreen(
                     val catObj = group.customCategoryId?.let { categoryById[it] }
                     CustomCategoryCardRow(
                         group = group,
+                        cardStyle = customization.cardSurfaceStyle,
                         onClick = { onSelectGroup(group.key) },
                         onEdit = { catObj?.let(onEditCustomCategoryClick) },
                         onBatchAdd = { catObj?.let(onBatchAddSongsToCategory) },
@@ -566,6 +575,7 @@ fun MusicScreen(
                         items(groups, key = { it.key }, contentType = { "album_card" }) { group ->
                             AlbumGroupCard(
                                 group = group,
+                                cardStyle = customization.cardSurfaceStyle,
                                 onClick = { onSelectGroup(group.key) }
                             )
                         }
@@ -580,6 +590,7 @@ fun MusicScreen(
                             MusicGroupRow(
                                 group = group,
                                 isFolder = selectedCategory == MusicCategory.FOLDER,
+                                cardStyle = customization.cardSurfaceStyle,
                                 onClick = { onSelectGroup(group.key) }
                             )
                         }
@@ -695,8 +706,34 @@ fun MusicScreen(
 }
 
 @Composable
+internal fun styledCardColor(style: CardSurfaceStyle): Color = when (style) {
+    CardSurfaceStyle.SOLID_TONAL -> MaterialTheme.colorScheme.surfaceContainer
+    CardSurfaceStyle.GLASS_BORDER -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
+    CardSurfaceStyle.MINIMAL_FLAT -> Color.Transparent
+}
+
+@Composable
+internal fun styledCardBorder(style: CardSurfaceStyle): BorderStroke? = when (style) {
+    CardSurfaceStyle.SOLID_TONAL -> null
+    CardSurfaceStyle.GLASS_BORDER -> BorderStroke(
+        width = 1.dp,
+        brush = Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.36f),
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+            )
+        )
+    )
+    CardSurfaceStyle.MINIMAL_FLAT -> BorderStroke(
+        width = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+    )
+}
+
+@Composable
 private fun CustomCategoryCardRow(
     group: MediaGroup,
+    cardStyle: CardSurfaceStyle,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onBatchAdd: () -> Unit,
@@ -708,7 +745,8 @@ private fun CustomCategoryCardRow(
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = styledCardColor(cardStyle),
+        border = styledCardBorder(cardStyle),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -811,13 +849,15 @@ fun FeatureShortcutPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     caption: String,
+    cardStyle: CardSurfaceStyle = CardSurfaceStyle.SOLID_TONAL,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp
+        color = styledCardColor(cardStyle),
+        border = styledCardBorder(cardStyle),
+        tonalElevation = if (cardStyle == CardSurfaceStyle.SOLID_TONAL) 2.dp else 0.dp
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -876,10 +916,24 @@ fun AudioTrackRow(
     val thumbSize = customization.listDensity.thumbDp.dp
     val vPad = customization.listDensity.verticalPadDp.dp
 
+    val trackRowColor = when {
+        isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        customization.cardSurfaceStyle == CardSurfaceStyle.GLASS_BORDER ->
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.42f)
+        else -> Color.Transparent
+    }
+    val trackRowBorder = when {
+        isCurrent && customization.cardSurfaceStyle == CardSurfaceStyle.GLASS_BORDER ->
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f))
+        customization.cardSurfaceStyle == CardSurfaceStyle.GLASS_BORDER ->
+            BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+        else -> null
+    }
+
     Surface(
         onClick = onClick,
-        color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-        else Color.Transparent,
+        color = trackRowColor,
+        border = trackRowBorder,
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()
@@ -1116,11 +1170,12 @@ fun AudioTrackRow(
 }
 
 @Composable
-private fun AlbumGroupCard(group: MediaGroup, onClick: () -> Unit) {
+private fun AlbumGroupCard(group: MediaGroup, cardStyle: CardSurfaceStyle, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = styledCardColor(cardStyle),
+        border = styledCardBorder(cardStyle),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
@@ -1157,11 +1212,17 @@ private fun AlbumGroupCard(group: MediaGroup, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MusicGroupRow(group: MediaGroup, isFolder: Boolean, onClick: () -> Unit) {
+private fun MusicGroupRow(
+    group: MediaGroup,
+    isFolder: Boolean,
+    cardStyle: CardSurfaceStyle,
+    onClick: () -> Unit
+) {
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = styledCardColor(cardStyle),
+        border = styledCardBorder(cardStyle),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

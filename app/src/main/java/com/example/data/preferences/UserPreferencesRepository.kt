@@ -12,12 +12,15 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AiTranslationProvider
 import com.example.model.AppFontStyle
+import com.example.model.CardSurfaceStyle
 import com.example.model.ColorPaletteStyle
 import com.example.model.CornerStyle
 import com.example.model.CoverArtStyle
 import com.example.model.FloatingLyricsConfig
 import com.example.model.ListDensity
 import com.example.model.LyricsApiConfig
+import com.example.model.LyricsHighlightPreset
+import com.example.model.MiniPlayerStyle
 import com.example.model.OfflineModelMirror
 import com.example.model.PlayerBgStyle
 import com.example.model.RefreshRateMode
@@ -26,6 +29,7 @@ import com.example.model.ThemeMode
 import com.example.model.TranslationConfig
 import com.example.model.TranslationEngineMode
 import com.example.model.UiCustomizationConfig
+import com.example.model.VisualizerStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -48,10 +52,16 @@ class UserPreferencesRepository(private val context: Context) {
         val REFRESH_RATE_MODE = stringPreferencesKey("refresh_rate_mode")
         val AMBIENT_GLOW = floatPreferencesKey("ambient_glow")
         val LYRICS_FONT_SIZE = floatPreferencesKey("lyrics_font_size")
+        val LYRICS_LINE_SPACING = floatPreferencesKey("lyrics_line_spacing")
+        val LYRICS_HIGHLIGHT_PRESET = stringPreferencesKey("lyrics_highlight_preset")
         val LYRICS_CENTER_ALIGN = booleanPreferencesKey("lyrics_center_align")
         val SHOW_LYRICS_TRANSLATION = booleanPreferencesKey("show_lyrics_translation")
         val SHOW_QUALITY_BADGES = booleanPreferencesKey("show_quality_badges")
         val SHOW_QUICK_SHORTCUT_DECK = booleanPreferencesKey("show_quick_shortcut_deck")
+        val VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
+        val MINI_PLAYER_STYLE = stringPreferencesKey("mini_player_style")
+        val CARD_SURFACE_STYLE = stringPreferencesKey("card_surface_style")
+        val COVER_BORDER_GLOW = booleanPreferencesKey("cover_border_glow")
 
         val FILTER_SHORT_AUDIO = booleanPreferencesKey("filter_short_audio")
         val VIDEO_GRID_MODE = booleanPreferencesKey("video_grid_mode")
@@ -93,17 +103,21 @@ class UserPreferencesRepository(private val context: Context) {
         playerBgStyle = parseEnum(prefs[Keys.PLAYER_BG_STYLE], PlayerBgStyle.AMBIENT_GRADIENT),
         vinylSpinSpeed = (prefs[Keys.VINYL_SPIN_SPEED] ?: 1.0f).coerceIn(0.4f, 2.0f),
         refreshRateMode = parseEnum(prefs[Keys.REFRESH_RATE_MODE], RefreshRateMode.HIGH_120HZ),
-        ambientGlowIntensity = prefs[Keys.AMBIENT_GLOW] ?: 0.85f,
-        lyricsFontSizeSp = prefs[Keys.LYRICS_FONT_SIZE] ?: 21f,
+        ambientGlowIntensity = (prefs[Keys.AMBIENT_GLOW] ?: 0.85f).coerceIn(0.2f, 1.0f),
+        lyricsFontSizeSp = (prefs[Keys.LYRICS_FONT_SIZE] ?: 21f).coerceIn(16f, 28f),
+        lyricsLineSpacing = (prefs[Keys.LYRICS_LINE_SPACING] ?: 1.25f).coerceIn(1.0f, 1.8f),
+        lyricsHighlightPreset = parseEnum(prefs[Keys.LYRICS_HIGHLIGHT_PRESET], LyricsHighlightPreset.PURE_WHITE),
         lyricsCenterAlign = prefs[Keys.LYRICS_CENTER_ALIGN] ?: true,
         showLyricsTranslation = prefs[Keys.SHOW_LYRICS_TRANSLATION] ?: true,
         showQualityBadges = prefs[Keys.SHOW_QUALITY_BADGES] ?: true,
-        showQuickShortcutDeck = prefs[Keys.SHOW_QUICK_SHORTCUT_DECK] ?: true
+        showQuickShortcutDeck = prefs[Keys.SHOW_QUICK_SHORTCUT_DECK] ?: true,
+        visualizerStyle = parseEnum(prefs[Keys.VISUALIZER_STYLE], VisualizerStyle.GLOW_BARS),
+        miniPlayerStyle = parseEnum(prefs[Keys.MINI_PLAYER_STYLE], MiniPlayerStyle.FLOATING_GLASS),
+        cardSurfaceStyle = parseEnum(prefs[Keys.CARD_SURFACE_STYLE], CardSurfaceStyle.SOLID_TONAL),
+        coverBorderGlow = prefs[Keys.COVER_BORDER_GLOW] ?: true
     )
 
     val uiCustomization: Flow<UiCustomizationConfig> = context.dataStore.data.map(::readUiConfig)
-
-    val themeMode: Flow<ThemeMode> = uiCustomization.map { it.themeMode }
 
     val lyricsApiConfig: Flow<LyricsApiConfig> = context.dataStore.data.map { prefs ->
         LyricsApiConfig(
@@ -172,17 +186,19 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.PLAYER_BG_STYLE] = next.playerBgStyle.name
             prefs[Keys.VINYL_SPIN_SPEED] = next.vinylSpinSpeed.coerceIn(0.4f, 2.0f)
             prefs[Keys.REFRESH_RATE_MODE] = next.refreshRateMode.name
-            prefs[Keys.AMBIENT_GLOW] = next.ambientGlowIntensity
-            prefs[Keys.LYRICS_FONT_SIZE] = next.lyricsFontSizeSp
+            prefs[Keys.AMBIENT_GLOW] = next.ambientGlowIntensity.coerceIn(0.2f, 1.0f)
+            prefs[Keys.LYRICS_FONT_SIZE] = next.lyricsFontSizeSp.coerceIn(16f, 28f)
+            prefs[Keys.LYRICS_LINE_SPACING] = next.lyricsLineSpacing.coerceIn(1.0f, 1.8f)
+            prefs[Keys.LYRICS_HIGHLIGHT_PRESET] = next.lyricsHighlightPreset.name
             prefs[Keys.LYRICS_CENTER_ALIGN] = next.lyricsCenterAlign
             prefs[Keys.SHOW_LYRICS_TRANSLATION] = next.showLyricsTranslation
             prefs[Keys.SHOW_QUALITY_BADGES] = next.showQualityBadges
             prefs[Keys.SHOW_QUICK_SHORTCUT_DECK] = next.showQuickShortcutDeck
+            prefs[Keys.VISUALIZER_STYLE] = next.visualizerStyle.name
+            prefs[Keys.MINI_PLAYER_STYLE] = next.miniPlayerStyle.name
+            prefs[Keys.CARD_SURFACE_STYLE] = next.cardSurfaceStyle.name
+            prefs[Keys.COVER_BORDER_GLOW] = next.coverBorderGlow
         }
-    }
-
-    suspend fun setThemeMode(mode: ThemeMode) {
-        updateUiCustomization { it.copy(themeMode = mode) }
     }
 
     suspend fun saveLyricsApiConfig(config: LyricsApiConfig) {

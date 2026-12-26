@@ -2,10 +2,12 @@ package com.example.lyrics
 
 import android.content.Context
 import android.net.Uri
+import com.example.BuildConfig
 import com.example.model.LyricLine
 import com.example.model.LyricsApiConfig
 import com.example.model.LyricsCandidate
 import com.example.model.MediaFile
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -84,7 +86,7 @@ class LyricsRecognitionService(private val context: Context) {
                 if (exactUrl != null) {
                     val req = Request.Builder()
                         .url(exactUrl)
-                        .header("User-Agent", "LingYingPlayer/4.0 (Android)")
+                        .header("User-Agent", "LingYingPlayer/${BuildConfig.VERSION_NAME} (Android)")
                         .get()
                         .build()
                     runCatching {
@@ -386,7 +388,7 @@ class LyricsRecognitionService(private val context: Context) {
 
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "LingYingPlayer/4.0 (Android)")
+            .header("User-Agent", "LingYingPlayer/${BuildConfig.VERSION_NAME} (Android)")
             .get()
             .build()
 
@@ -465,14 +467,27 @@ class LyricsRecognitionService(private val context: Context) {
             onProgress("正在读取本地音频文件…")
             val uri = Uri.parse(track.uri)
             val maxBytes = 24 * 1024 * 1024
+            if (track.sizeBytes > maxBytes.toLong()) {
+                throw IllegalArgumentException(
+                    "该无损音频体积 (${track.sizeBytes / (1024 * 1024)}MB) 超过语音接口 24MB 上传限制，建议使用免费在线双语词库匹配"
+                )
+            }
             val audioBytes = context.contentResolver.openInputStream(uri)?.use { stream ->
-                val data = stream.readBytes()
-                if (data.size > maxBytes) {
-                    throw IllegalArgumentException(
-                        "该无损音频体积 (${data.size / (1024 * 1024)}MB) 超过语音接口 24MB 上传限制，建议使用免费在线双语词库匹配"
-                    )
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(32 * 1024)
+                var total = 0
+                while (true) {
+                    val n = stream.read(buf)
+                    if (n == -1) break
+                    total += n
+                    if (total > maxBytes) {
+                        throw IllegalArgumentException(
+                            "该无损音频体积超过语音接口 24MB 上传限制，建议使用免费在线双语词库匹配"
+                        )
+                    }
+                    out.write(buf, 0, n)
                 }
-                data
+                out.toByteArray()
             } ?: throw IOException("无法读取本地音频文件流")
 
             val ext = track.extension.lowercase().ifBlank { "mp3" }

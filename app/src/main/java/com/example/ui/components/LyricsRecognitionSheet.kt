@@ -60,7 +60,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.lyrics.LyricsTranslationService
 import com.example.model.AiTranslationProvider
 import com.example.model.AutoBatchLyricsProgress
 import com.example.model.LyricsApiConfig
@@ -94,8 +93,6 @@ fun LyricsRecognitionSheet(
     onUpdateTranslationConfig: ((TranslationConfig) -> TranslationConfig) -> Unit,
     onSaveTranslationConfig: (TranslationConfig) -> Unit,
     onTranslateTrack: (MediaFile, TranslationConfig) -> Unit,
-    onDownloadOfflinePack: (String) -> Unit,
-    onDeleteOfflinePack: (String) -> Unit,
     onDownloadOfflineLlm: (OfflineLlmModelPreset, OfflineModelMirror) -> Unit,
     onCancelOfflineLlmDownload: () -> Unit,
     onDeleteOfflineLlm: (OfflineLlmModelPreset) -> Unit,
@@ -612,63 +609,6 @@ fun LyricsRecognitionSheet(
                             Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("从手机本地导入 .task / .litertlm 离线大模型")
-                        }
-                    }
-
-                    HorizontalDivider()
-
-                    // Lightweight ML Kit Offline Translation Packs (Strictly Opt-in + Context-Enhanced)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("轻量离线翻译包 (约 30MB · 语境增强 · 自主下载)", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "如果设备空间有限，也可按需手动下载单语种轻量包（已升级 4 句上下文合并翻译，绝不擅自自动下载）。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            LyricsTranslationService.COMMON_OFFLINE_LANGUAGES.forEach { (code, name) ->
-                                val downloaded = code in recognitionState.downloadedOfflineLanguages
-                                Surface(
-                                    onClick = {
-                                        if (downloaded) onDeleteOfflinePack(code)
-                                        else onDownloadOfflinePack(code)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (downloaded) MaterialTheme.colorScheme.tertiaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (downloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
-                                            contentDescription = null,
-                                            tint = if (downloaded) MaterialTheme.colorScheme.onTertiaryContainer
-                                            else MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = if (downloaded) "$name (已离线)" else "下载$name",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (downloaded) MaterialTheme.colorScheme.onTertiaryContainer
-                                            else MaterialTheme.colorScheme.onSurface
-                                        )
-                                        if (downloaded) {
-                                            Icon(
-                                                Icons.Rounded.DeleteOutline,
-                                                contentDescription = "移除离线包",
-                                                modifier = Modifier.size(14.dp),
-                                                tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
 

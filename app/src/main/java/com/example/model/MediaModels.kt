@@ -104,6 +104,167 @@ enum class RefreshRateMode(val label: String, val desc: String) {
     AUTO_ADAPTIVE("系统智能自适应", "交由系统动态调度刷新率以平衡续航")
 }
 
+enum class VisualizerStyle(val label: String, val desc: String) {
+    GLOW_BARS("120Hz 律动频谱条", "沉浸播放页底部实时呈现流光柱状频谱动画"),
+    SMOOTH_WAVE("丝滑极光声波", "柔和起伏的多层半透流体音频声波"),
+    PULSE_RING("唱片呼吸光环", "围绕专辑封面的柔和脉冲韵律光晕"),
+    NONE("极简关闭", "不展示频谱动画，界面更克制省电")
+}
+
+enum class MiniPlayerStyle(val label: String, val desc: String) {
+    FLOATING_GLASS("悬浮流光胶囊", "圆角悬浮质感条配渐变描边，现代精致"),
+    VINYL_PILL("黑胶旋转迷你条", "迷你封面随音乐 120Hz 旋转，唱片感拉满"),
+    MINIMAL_COMPACT("极简紧凑底栏", "贴合底栏的轻盈通透样式，占用空间更小")
+}
+
+enum class CardSurfaceStyle(val label: String, val desc: String) {
+    SOLID_TONAL("Material 3 实体质感", "经典分层柔和容器色，清晰舒适"),
+    GLASS_BORDER("半透流光描边", "通透微玻璃感配合精细高光描边"),
+    MINIMAL_FLAT("极简无框通透", "去除多余边框与底色，聚焦封面与文字")
+}
+
+enum class LyricsHighlightPreset(val label: String, val desc: String, val argb: Long) {
+    PURE_WHITE("纯净亮白", "经典高对比纯白高亮，清晰耐看", 0xFFFFFFFFL),
+    FOLLOW_THEME("跟随主题色", "与当前主题主色调保持视觉统一", 0x00000000L),
+    WARM_GOLD("曜金暖光", "黑胶剧院般的温暖金色高亮", 0xFFFFDF94L),
+    ICE_CYAN("霓虹冰青", "冷冽通透的科技青蓝光泽", 0xFF7DD3FCL),
+    SAKURA_PINK("樱花微醺", "浪漫柔和的浅樱花粉高亮", 0xFFFFB3C6L)
+}
+
+enum class AestheticPreset(
+    val label: String,
+    val subtitle: String,
+    val previewColorArgb: Long,
+    val buildConfig: (UiCustomizationConfig) -> UiCustomizationConfig
+) {
+    SAPPHIRE_STUDIO(
+        "极夜蓝宝石",
+        "深空暗黑 · 蓝宝石配色 · 旋转黑胶 · 律动频谱",
+        0xFF6C8EFFL,
+        { base ->
+            base.copy(
+                themeMode = ThemeMode.DARK,
+                colorPalette = ColorPaletteStyle.SAPPHIRE,
+                appFont = AppFontStyle.NOTO_SANS_SC,
+                lyricsFont = AppFontStyle.NOTO_SERIF_SC,
+                cornerStyle = CornerStyle.BALANCED,
+                coverArtStyle = CoverArtStyle.VINYL_DISC,
+                playerBgStyle = PlayerBgStyle.AMBIENT_GRADIENT,
+                visualizerStyle = VisualizerStyle.GLOW_BARS,
+                miniPlayerStyle = MiniPlayerStyle.FLOATING_GLASS,
+                cardSurfaceStyle = CardSurfaceStyle.SOLID_TONAL,
+                lyricsHighlightPreset = LyricsHighlightPreset.PURE_WHITE,
+                coverBorderGlow = true
+            )
+        }
+    ),
+    VINYL_JAZZ_CLUB(
+        "黑胶爵士馆",
+        "暗黑琥珀金 · 思源宋体 · 唱片旋转 · 曜金歌词",
+        0xFFFFCA61L,
+        { base ->
+            base.copy(
+                themeMode = ThemeMode.DARK,
+                colorPalette = ColorPaletteStyle.AMBER_VINYL,
+                appFont = AppFontStyle.NOTO_SERIF_SC,
+                lyricsFont = AppFontStyle.MA_SHAN_ZHENG,
+                cornerStyle = CornerStyle.ROUNDED_LARGE,
+                coverArtStyle = CoverArtStyle.VINYL_DISC,
+                playerBgStyle = PlayerBgStyle.AMBIENT_GRADIENT,
+                visualizerStyle = VisualizerStyle.PULSE_RING,
+                miniPlayerStyle = MiniPlayerStyle.VINYL_PILL,
+                cardSurfaceStyle = CardSurfaceStyle.GLASS_BORDER,
+                lyricsHighlightPreset = LyricsHighlightPreset.WARM_GOLD,
+                coverBorderGlow = true
+            )
+        }
+    ),
+    AMOLED_CYBER(
+        "AMOLED 极客纯黑",
+        "真纯黑省电 · 赛博冰青 · 利落微圆角 · 极光声波",
+        0xFF38BDF8L,
+        { base ->
+            base.copy(
+                themeMode = ThemeMode.AMOLED,
+                colorPalette = ColorPaletteStyle.CYBER_CYAN,
+                appFont = AppFontStyle.SPACE_GROTESK,
+                lyricsFont = AppFontStyle.NOTO_SANS_SC,
+                cornerStyle = CornerStyle.SHARP_MODERN,
+                coverArtStyle = CoverArtStyle.ROUNDED_CARD,
+                playerBgStyle = PlayerBgStyle.PURE_MINIMAL,
+                visualizerStyle = VisualizerStyle.SMOOTH_WAVE,
+                miniPlayerStyle = MiniPlayerStyle.FLOATING_GLASS,
+                cardSurfaceStyle = CardSurfaceStyle.GLASS_BORDER,
+                lyricsHighlightPreset = LyricsHighlightPreset.ICE_CYAN,
+                coverBorderGlow = true
+            )
+        }
+    ),
+    SAKURA_POEM(
+        "樱花和风物语",
+        "浪漫玫瑰霞光 · 站酷小薇体 · 大圆角 · 樱花歌词",
+        0xFFFF8FABL,
+        { base ->
+            base.copy(
+                themeMode = ThemeMode.DARK,
+                colorPalette = ColorPaletteStyle.ROSE_AURORA,
+                appFont = AppFontStyle.ZCOOL_XIAOWEI,
+                lyricsFont = AppFontStyle.ZCOOL_XIAOWEI,
+                cornerStyle = CornerStyle.ROUNDED_LARGE,
+                coverArtStyle = CoverArtStyle.IMMERSIVE_LARGE,
+                playerBgStyle = PlayerBgStyle.MESH_AURORA,
+                visualizerStyle = VisualizerStyle.SMOOTH_WAVE,
+                miniPlayerStyle = MiniPlayerStyle.FLOATING_GLASS,
+                cardSurfaceStyle = CardSurfaceStyle.GLASS_BORDER,
+                lyricsHighlightPreset = LyricsHighlightPreset.SAKURA_PINK,
+                coverBorderGlow = true
+            )
+        }
+    ),
+    EMERALD_LIGHT(
+        "冰川森系浅色",
+        "纯净日间浅色 · 翡翠青韵 · Outfit 轻奢 · 极简通透",
+        0xFF38D9A9L,
+        { base ->
+            base.copy(
+                themeMode = ThemeMode.LIGHT,
+                colorPalette = ColorPaletteStyle.EMERALD,
+                appFont = AppFontStyle.OUTFIT,
+                lyricsFont = AppFontStyle.NOTO_SERIF_SC,
+                cornerStyle = CornerStyle.ROUNDED_LARGE,
+                coverArtStyle = CoverArtStyle.ROUNDED_CARD,
+                playerBgStyle = PlayerBgStyle.MESH_AURORA,
+                visualizerStyle = VisualizerStyle.GLOW_BARS,
+                miniPlayerStyle = MiniPlayerStyle.MINIMAL_COMPACT,
+                cardSurfaceStyle = CardSurfaceStyle.MINIMAL_FLAT,
+                lyricsHighlightPreset = LyricsHighlightPreset.FOLLOW_THEME,
+                coverBorderGlow = false
+            )
+        }
+    ),
+    VIOLET_DREAM(
+        "星云流光梦境",
+        "星云暮紫 · 双色极光背景 · 全景大封面 · 呼吸光环",
+        0xFFC3A6FFL,
+        { base ->
+            base.copy(
+                themeMode = ThemeMode.DARK,
+                colorPalette = ColorPaletteStyle.VIOLET_NEBULA,
+                appFont = AppFontStyle.PLUS_JAKARTA,
+                lyricsFont = AppFontStyle.NOTO_SERIF_SC,
+                cornerStyle = CornerStyle.ROUNDED_LARGE,
+                coverArtStyle = CoverArtStyle.IMMERSIVE_LARGE,
+                playerBgStyle = PlayerBgStyle.MESH_AURORA,
+                visualizerStyle = VisualizerStyle.PULSE_RING,
+                miniPlayerStyle = MiniPlayerStyle.VINYL_PILL,
+                cardSurfaceStyle = CardSurfaceStyle.GLASS_BORDER,
+                lyricsHighlightPreset = LyricsHighlightPreset.FOLLOW_THEME,
+                coverBorderGlow = true
+            )
+        }
+    )
+}
+
 data class UiCustomizationConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val colorPalette: ColorPaletteStyle = ColorPaletteStyle.SAPPHIRE,
@@ -119,16 +280,22 @@ data class UiCustomizationConfig(
     val refreshRateMode: RefreshRateMode = RefreshRateMode.HIGH_120HZ,
     val ambientGlowIntensity: Float = 0.85f,
     val lyricsFontSizeSp: Float = 21f,
+    val lyricsLineSpacing: Float = 1.25f,
+    val lyricsHighlightPreset: LyricsHighlightPreset = LyricsHighlightPreset.PURE_WHITE,
     val lyricsCenterAlign: Boolean = true,
     val showLyricsTranslation: Boolean = true,
     val showQualityBadges: Boolean = true,
-    val showQuickShortcutDeck: Boolean = true
+    val showQuickShortcutDeck: Boolean = true,
+    val visualizerStyle: VisualizerStyle = VisualizerStyle.GLOW_BARS,
+    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.FLOATING_GLASS,
+    val cardSurfaceStyle: CardSurfaceStyle = CardSurfaceStyle.SOLID_TONAL,
+    val coverBorderGlow: Boolean = true
 )
 
 enum class TranslationEngineMode(val label: String, val desc: String) {
     AUTO_SMART(
         "全能智能优选 (推荐)",
-        "优先直搜全网官方/人工中文译文；未搜到时自动调用已下载离线大模型、AI 接口或已下载离线包"
+        "优先直搜全网官方/人工中文译文；未搜到时自动调用已下载离线大模型或云端 AI 接口"
     ),
     ONLINE_BILINGUAL_FIRST(
         "全网双语译文直搜 (免费 · 最地道)",
@@ -141,10 +308,6 @@ enum class TranslationEngineMode(val label: String, val desc: String) {
     AI_API(
         "云端 AI 大模型 API 精翻",
         "调用 DeepSeek / 硅基流动 / Kimi / 通义千问等大模型接口精翻双语歌词"
-    ),
-    OFFLINE_MLKIT(
-        "轻量离线翻译包 (用户自主下载)",
-        "使用您手动下载的 30MB 语种离线包并启用多句语境合并，断网可用"
     )
 }
 
@@ -312,8 +475,7 @@ data class LyricsRecognitionUiState(
     val statusText: String = "",
     val errorMessage: String? = null,
     val candidates: List<LyricsCandidate> = emptyList(),
-    val lastRecognizedPreview: String? = null,
-    val downloadedOfflineLanguages: Set<String> = emptySet()
+    val lastRecognizedPreview: String? = null
 )
 
 data class MediaFile(

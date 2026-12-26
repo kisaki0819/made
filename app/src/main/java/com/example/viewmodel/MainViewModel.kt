@@ -21,7 +21,6 @@ import com.example.model.OfflineModelMirror
 import com.example.model.PlaylistSummary
 import com.example.model.ScanProgressState
 import com.example.model.SortOrder
-import com.example.model.ThemeMode
 import com.example.model.TranslationConfig
 import com.example.model.UiCustomizationConfig
 import com.example.model.VideoCategory
@@ -45,6 +44,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 data class MediaGroup(
     val key: String,
@@ -83,9 +84,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _autoBatchProgress = MutableStateFlow(AutoBatchLyricsProgress())
     val autoBatchProgress: StateFlow<AutoBatchLyricsProgress> = _autoBatchProgress.asStateFlow()
-
-    val themeMode: StateFlow<ThemeMode> = preferences.themeMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.DARK)
 
     val filterShortAudio: StateFlow<Boolean> = preferences.filterShortAudio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -149,7 +147,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var batchAutoLyricsJob: Job? = null
-    private val attemptedAutoUris = mutableSetOf<String>()
+    private val attemptedAutoUris: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private var hasTriggeredInitialAutoRecognize = false
 
     // Filtered & sorted audio list
@@ -309,7 +307,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         coordinator.ensureConnected()
         viewModelScope.launch {
             repository.ensureBuiltInPlaylists()
-            refreshDownloadedOfflineLanguages()
         }
         // Automatically recognize & translate all local audio tracks when the library loads
         viewModelScope.launch {
@@ -374,12 +371,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { preferences.setVideoGridMode(!videoGridMode.value) }
     }
 
-    fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { preferences.setThemeMode(mode) }
-    }
-
     fun updateUiCustomization(transform: (UiCustomizationConfig) -> UiCustomizationConfig) {
         viewModelScope.launch { preferences.updateUiCustomization(transform) }
+    }
+
+    fun resetUiCustomization() {
+        viewModelScope.launch {
+            preferences.updateUiCustomization { UiCustomizationConfig() }
+            _messages.tryEmit("已恢复聆影默认外观与主题设置")
+        }
     }
 
     fun saveLyricsApiConfig(config: LyricsApiConfig) {
@@ -403,62 +403,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun resetLyricsRecognitionState() {
-        val currentOffline = _lyricsRecognitionState.value.downloadedOfflineLanguages
-        _lyricsRecognitionState.value = LyricsRecognitionUiState(
-            downloadedOfflineLanguages = currentOffline
-        )
-        refreshDownloadedOfflineLanguages()
-    }
-
-    fun refreshDownloadedOfflineLanguages() {
-        viewModelScope.launch {
-            val langs = lyricsTranslation.getDownloadedOfflineLanguages()
-            _lyricsRecognitionState.update { it.copy(downloadedOfflineLanguages = langs) }
-        }
-    }
-
-    fun downloadOfflineLanguagePack(langCode: String) {
-        val langName = LyricsTranslationService.languageDisplayName(langCode)
-        viewModelScope.launch {
-            _lyricsRecognitionState.update {
-                it.copy(
-                    isTranslating = true,
-                    errorMessage = null,
-                    statusText = "正在下载「${langName} → 中文」离线翻译包（约 30MB）…"
-                )
-            }
-            val result = lyricsTranslation.downloadOfflineLanguagePack(langCode)
-            result.fold(
-                onSuccess = {
-                    val langs = lyricsTranslation.getDownloadedOfflineLanguages()
-                    _lyricsRecognitionState.update {
-                        it.copy(
-                            isTranslating = false,
-                            statusText = "「${langName}」离线翻译包已就绪，断网也能自动翻译！",
-                            downloadedOfflineLanguages = langs
-                        )
-                    }
-                    _messages.tryEmit("已下载「${langName}」本机离线翻译包")
-                },
-                onFailure = { e ->
-                    _lyricsRecognitionState.update {
-                        it.copy(
-                            isTranslating = false,
-                            errorMessage = e.message ?: "离线包下载失败，请检查网络连接后重试"
-                        )
-                    }
-                }
-            )
-        }
-    }
-
-    fun deleteOfflineLanguagePack(langCode: String) {
-        val langName = LyricsTranslationService.languageDisplayName(langCode)
-        viewModelScope.launch {
-            lyricsTranslation.deleteOfflineLanguagePack(langCode)
-            refreshDownloadedOfflineLanguages()
-            _messages.tryEmit("已移除「${langName}」离线翻译包")
-        }
+        _lyricsRecognitionState.value = LyricsRecognitionUiState()
     }
 
     // Opt-in On-Device Offline LLM Management (Qwen2.5-0.5B / 1.5B / Custom .task)
@@ -641,16 +586,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private suspend fun autoProcessSingleTrackIfNeeded(track: MediaFile) {
+    private suspend fun autoProcessSingleTrackIfNeeded(track: MediaFile) = withContext(Dispatchers.IO) {
         val cfg = preferences.translationConfig.first()
-        if (!cfg.autoRecognizeAllAudio && !cfg.autoTranslateForeignLyrics) return
-        if (track.uri in attemptedAutoUris) return
+        if (!cfg.autoRecognizeAllAudio && !cfg.autoTranslateForeignLyrics) return@withContext
+        if (!attemptedAutoUris.add(track.uri)) return@withContext
 
         var rawLrc = repository.getRawLyricsForTrack(track)
         var changed = false
 
         if (rawLrc.isNullOrBlank() && cfg.autoRecognizeAllAudio) {
-            attemptedAutoUris.add(track.uri)
             val best = lyricsRecognition.findBestAutoMatch(track)
             if (best != null && best.bestLyrics.isNotBlank()) {
                 rawLrc = best.bestLyrics
@@ -661,7 +605,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         if (!rawLrc.isNullOrBlank() && cfg.autoTranslateForeignLyrics) {
             val parsed = LrcParser.parse(rawLrc, 0L)
             if (lyricsTranslation.needsChineseTranslation(parsed)) {
-                attemptedAutoUris.add(track.uri)
                 val tr = lyricsTranslation.translateLyricsToBilingualLrc(
                     rawLrc = rawLrc,
                     config = cfg,
@@ -865,7 +808,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     if (coordinator.state.value.currentTrack?.uri == track.uri) {
                         coordinator.loadLyricsForCurrentTrack()
                     }
-                    refreshDownloadedOfflineLanguages()
                     val msg = if (outcome.alreadyChinese) {
                         "该曲目已是中文歌词，无需翻译"
                     } else {

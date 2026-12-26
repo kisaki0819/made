@@ -72,8 +72,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.model.CardSurfaceStyle
 import com.example.model.MediaFile
 import com.example.model.SortOrder
+import com.example.model.UiCustomizationConfig
 import com.example.model.VideoCategory
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
@@ -90,6 +92,7 @@ fun VideoScreen(
     searchQuery: String,
     sortOrder: SortOrder,
     isGridMode: Boolean,
+    customization: UiCustomizationConfig = UiCustomizationConfig(),
     hasMediaPermission: Boolean,
     onRequestPermission: () -> Unit,
     onSelectCategory: (VideoCategory) -> Unit,
@@ -276,6 +279,7 @@ fun VideoScreen(
                         icon = Icons.Rounded.Radar,
                         title = "扫描视频",
                         caption = "索引本地4K原画",
+                        cardStyle = customization.cardSurfaceStyle,
                         onClick = onOpenScanSheet
                     )
                 }
@@ -284,14 +288,16 @@ fun VideoScreen(
                         icon = if (isGridMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
                         title = if (isGridMode) "列表视图" else "网格视图",
                         caption = "切换视频排版样式",
+                        cardStyle = customization.cardSurfaceStyle,
                         onClick = onToggleGridMode
                     )
                 }
                 item(key = "vid_quick_theme") {
                     FeatureShortcutPill(
                         icon = Icons.Rounded.Palette,
-                        title = "界面定制",
-                        caption = "配色·圆角·120Hz",
+                        title = "外观工坊",
+                        caption = "套装·材质·120Hz",
+                        cardStyle = customization.cardSurfaceStyle,
                         onClick = onOpenSettings
                     )
                 }
@@ -329,6 +335,7 @@ fun VideoScreen(
                         VideoGroupCard(
                             group = group,
                             category = selectedCategory,
+                            cardStyle = customization.cardSurfaceStyle,
                             onClick = { onSelectGroup(group.key) }
                         )
                     }
@@ -348,6 +355,7 @@ fun VideoScreen(
                     ) { index, video ->
                         VideoGridCard(
                             video = video,
+                            cardStyle = customization.cardSurfaceStyle,
                             onClick = { onPlayVideo(displayedVideos, index) },
                             onAddToPlaylist = { onAddToPlaylist(video) },
                             onShowDetails = { onShowDetails(video) }
@@ -367,6 +375,7 @@ fun VideoScreen(
                     ) { index, video ->
                         VideoListRow(
                             video = video,
+                            cardStyle = customization.cardSurfaceStyle,
                             onClick = { onPlayVideo(displayedVideos, index) },
                             onAddToPlaylist = { onAddToPlaylist(video) },
                             onShowDetails = { onShowDetails(video) }
@@ -381,6 +390,7 @@ fun VideoScreen(
 @Composable
 private fun VideoGridCard(
     video: MediaFile,
+    cardStyle: CardSurfaceStyle,
     onClick: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onShowDetails: () -> Unit
@@ -393,7 +403,8 @@ private fun VideoGridCard(
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = styledCardColor(cardStyle),
+        border = styledCardBorder(cardStyle),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
@@ -526,6 +537,7 @@ private fun VideoGridCard(
 @Composable
 private fun VideoListRow(
     video: MediaFile,
+    cardStyle: CardSurfaceStyle,
     onClick: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onShowDetails: () -> Unit
@@ -535,7 +547,8 @@ private fun VideoListRow(
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = styledCardColor(cardStyle),
+        border = styledCardBorder(cardStyle),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -650,6 +663,7 @@ private fun VideoListRow(
 private fun VideoGroupCard(
     group: MediaGroup,
     category: VideoCategory,
+    cardStyle: CardSurfaceStyle,
     onClick: () -> Unit
 ) {
     val icon = when (category) {
@@ -660,7 +674,8 @@ private fun VideoGroupCard(
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = styledCardColor(cardStyle),
+        border = styledCardBorder(cardStyle),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

@@ -382,10 +382,18 @@ class MediaRepository(
         LrcParser.parse(rawLrc, offsetMs)
     }
 
-    suspend fun updateLyricsOffset(mediaUri: String, offsetMs: Long) = withContext(Dispatchers.IO) {
+    suspend fun updateLyricsOffset(mediaUri: String, offsetMs: Long, rawTextFallback: String = "") = withContext(Dispatchers.IO) {
         val existing = lyricsDao.getLyrics(mediaUri)
         if (existing != null) {
             lyricsDao.updateOffset(mediaUri, offsetMs)
+        } else if (rawTextFallback.isNotBlank()) {
+            lyricsDao.saveLyrics(
+                TrackLyricsEntity(
+                    mediaUri = mediaUri,
+                    lrcContent = rawTextFallback,
+                    offsetMs = offsetMs
+                )
+            )
         }
     }
 }
