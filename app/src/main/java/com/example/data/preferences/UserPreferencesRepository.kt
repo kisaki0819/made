@@ -7,17 +7,23 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AiTranslationProvider
+import com.example.model.AppFontStyle
 import com.example.model.ColorPaletteStyle
 import com.example.model.CornerStyle
 import com.example.model.CoverArtStyle
 import com.example.model.FloatingLyricsConfig
 import com.example.model.ListDensity
 import com.example.model.LyricsApiConfig
+import com.example.model.PlayerBgStyle
 import com.example.model.RefreshRateMode
 import com.example.model.SortOrder
 import com.example.model.ThemeMode
+import com.example.model.TranslationConfig
+import com.example.model.TranslationEngineMode
 import com.example.model.UiCustomizationConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -29,13 +35,22 @@ class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val COLOR_PALETTE = stringPreferencesKey("color_palette")
+        val CUSTOM_ACCENT_ARGB = longPreferencesKey("custom_accent_argb")
+        val APP_FONT = stringPreferencesKey("app_font")
+        val LYRICS_FONT = stringPreferencesKey("lyrics_font")
+        val FONT_SCALE = floatPreferencesKey("font_scale")
         val CORNER_STYLE = stringPreferencesKey("corner_style")
         val LIST_DENSITY = stringPreferencesKey("list_density")
         val COVER_ART_STYLE = stringPreferencesKey("cover_art_style")
+        val PLAYER_BG_STYLE = stringPreferencesKey("player_bg_style")
+        val VINYL_SPIN_SPEED = floatPreferencesKey("vinyl_spin_speed")
         val REFRESH_RATE_MODE = stringPreferencesKey("refresh_rate_mode")
         val AMBIENT_GLOW = floatPreferencesKey("ambient_glow")
         val LYRICS_FONT_SIZE = floatPreferencesKey("lyrics_font_size")
         val LYRICS_CENTER_ALIGN = booleanPreferencesKey("lyrics_center_align")
+        val SHOW_LYRICS_TRANSLATION = booleanPreferencesKey("show_lyrics_translation")
+        val SHOW_QUALITY_BADGES = booleanPreferencesKey("show_quality_badges")
+        val SHOW_QUICK_SHORTCUT_DECK = booleanPreferencesKey("show_quick_shortcut_deck")
 
         val FILTER_SHORT_AUDIO = booleanPreferencesKey("filter_short_audio")
         val VIDEO_GRID_MODE = booleanPreferencesKey("video_grid_mode")
@@ -53,21 +68,38 @@ class UserPreferencesRepository(private val context: Context) {
         val LYRICS_API_KEY = stringPreferencesKey("lyrics_api_key")
         val LYRICS_API_MODEL = stringPreferencesKey("lyrics_api_model")
         val LYRICS_API_LANGUAGE = stringPreferencesKey("lyrics_api_language")
+
+        val TRANSLATION_ENGINE_MODE = stringPreferencesKey("translation_engine_mode")
+        val AUTO_RECOGNIZE_ALL_AUDIO = booleanPreferencesKey("auto_recognize_all_audio")
+        val AUTO_TRANSLATE_FOREIGN_LYRICS = booleanPreferencesKey("auto_translate_foreign_lyrics")
+        val TRANSLATION_PROVIDER = stringPreferencesKey("translation_provider")
+        val TRANSLATION_BASE_URL = stringPreferencesKey("translation_base_url")
+        val TRANSLATION_API_KEY = stringPreferencesKey("translation_api_key")
+        val TRANSLATION_MODEL = stringPreferencesKey("translation_model")
     }
 
-    val uiCustomization: Flow<UiCustomizationConfig> = context.dataStore.data.map { prefs ->
-        UiCustomizationConfig(
-            themeMode = parseEnum(prefs[Keys.THEME_MODE], ThemeMode.DARK),
-            colorPalette = parseEnum(prefs[Keys.COLOR_PALETTE], ColorPaletteStyle.SAPPHIRE),
-            cornerStyle = parseEnum(prefs[Keys.CORNER_STYLE], CornerStyle.BALANCED),
-            listDensity = parseEnum(prefs[Keys.LIST_DENSITY], ListDensity.STANDARD),
-            coverArtStyle = parseEnum(prefs[Keys.COVER_ART_STYLE], CoverArtStyle.VINYL_DISC),
-            refreshRateMode = parseEnum(prefs[Keys.REFRESH_RATE_MODE], RefreshRateMode.HIGH_120HZ),
-            ambientGlowIntensity = prefs[Keys.AMBIENT_GLOW] ?: 0.85f,
-            lyricsFontSizeSp = prefs[Keys.LYRICS_FONT_SIZE] ?: 21f,
-            lyricsCenterAlign = prefs[Keys.LYRICS_CENTER_ALIGN] ?: true
-        )
-    }
+    private fun readUiConfig(prefs: Preferences): UiCustomizationConfig = UiCustomizationConfig(
+        themeMode = parseEnum(prefs[Keys.THEME_MODE], ThemeMode.DARK),
+        colorPalette = parseEnum(prefs[Keys.COLOR_PALETTE], ColorPaletteStyle.SAPPHIRE),
+        customAccentArgb = prefs[Keys.CUSTOM_ACCENT_ARGB] ?: 0xFF38BDF8L,
+        appFont = parseEnum(prefs[Keys.APP_FONT], AppFontStyle.NOTO_SANS_SC),
+        lyricsFont = parseEnum(prefs[Keys.LYRICS_FONT], AppFontStyle.NOTO_SERIF_SC),
+        fontScale = (prefs[Keys.FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+        cornerStyle = parseEnum(prefs[Keys.CORNER_STYLE], CornerStyle.BALANCED),
+        listDensity = parseEnum(prefs[Keys.LIST_DENSITY], ListDensity.STANDARD),
+        coverArtStyle = parseEnum(prefs[Keys.COVER_ART_STYLE], CoverArtStyle.VINYL_DISC),
+        playerBgStyle = parseEnum(prefs[Keys.PLAYER_BG_STYLE], PlayerBgStyle.AMBIENT_GRADIENT),
+        vinylSpinSpeed = (prefs[Keys.VINYL_SPIN_SPEED] ?: 1.0f).coerceIn(0.4f, 2.0f),
+        refreshRateMode = parseEnum(prefs[Keys.REFRESH_RATE_MODE], RefreshRateMode.HIGH_120HZ),
+        ambientGlowIntensity = prefs[Keys.AMBIENT_GLOW] ?: 0.85f,
+        lyricsFontSizeSp = prefs[Keys.LYRICS_FONT_SIZE] ?: 21f,
+        lyricsCenterAlign = prefs[Keys.LYRICS_CENTER_ALIGN] ?: true,
+        showLyricsTranslation = prefs[Keys.SHOW_LYRICS_TRANSLATION] ?: true,
+        showQualityBadges = prefs[Keys.SHOW_QUALITY_BADGES] ?: true,
+        showQuickShortcutDeck = prefs[Keys.SHOW_QUICK_SHORTCUT_DECK] ?: true
+    )
+
+    val uiCustomization: Flow<UiCustomizationConfig> = context.dataStore.data.map(::readUiConfig)
 
     val themeMode: Flow<ThemeMode> = uiCustomization.map { it.themeMode }
 
@@ -79,6 +111,21 @@ class UserPreferencesRepository(private val context: Context) {
             language = prefs[Keys.LYRICS_API_LANGUAGE] ?: "zh"
         )
     }
+
+    private fun readTranslationConfig(prefs: Preferences): TranslationConfig {
+        val provider = parseEnum(prefs[Keys.TRANSLATION_PROVIDER], AiTranslationProvider.DEEPSEEK)
+        return TranslationConfig(
+            engineMode = parseEnum(prefs[Keys.TRANSLATION_ENGINE_MODE], TranslationEngineMode.AUTO_SMART),
+            autoRecognizeAllAudio = prefs[Keys.AUTO_RECOGNIZE_ALL_AUDIO] ?: true,
+            autoTranslateForeignLyrics = prefs[Keys.AUTO_TRANSLATE_FOREIGN_LYRICS] ?: true,
+            provider = provider,
+            baseUrl = prefs[Keys.TRANSLATION_BASE_URL] ?: provider.defaultBaseUrl,
+            apiKey = prefs[Keys.TRANSLATION_API_KEY] ?: "",
+            model = prefs[Keys.TRANSLATION_MODEL] ?: provider.defaultModel
+        )
+    }
+
+    val translationConfig: Flow<TranslationConfig> = context.dataStore.data.map(::readTranslationConfig)
 
     val filterShortAudio: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.FILTER_SHORT_AUDIO] ?: true
@@ -109,27 +156,25 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun updateUiCustomization(transform: (UiCustomizationConfig) -> UiCustomizationConfig) {
         context.dataStore.edit { prefs ->
-            val current = UiCustomizationConfig(
-                themeMode = parseEnum(prefs[Keys.THEME_MODE], ThemeMode.DARK),
-                colorPalette = parseEnum(prefs[Keys.COLOR_PALETTE], ColorPaletteStyle.SAPPHIRE),
-                cornerStyle = parseEnum(prefs[Keys.CORNER_STYLE], CornerStyle.BALANCED),
-                listDensity = parseEnum(prefs[Keys.LIST_DENSITY], ListDensity.STANDARD),
-                coverArtStyle = parseEnum(prefs[Keys.COVER_ART_STYLE], CoverArtStyle.VINYL_DISC),
-                refreshRateMode = parseEnum(prefs[Keys.REFRESH_RATE_MODE], RefreshRateMode.HIGH_120HZ),
-                ambientGlowIntensity = prefs[Keys.AMBIENT_GLOW] ?: 0.85f,
-                lyricsFontSizeSp = prefs[Keys.LYRICS_FONT_SIZE] ?: 21f,
-                lyricsCenterAlign = prefs[Keys.LYRICS_CENTER_ALIGN] ?: true
-            )
-            val next = transform(current)
+            val next = transform(readUiConfig(prefs))
             prefs[Keys.THEME_MODE] = next.themeMode.name
             prefs[Keys.COLOR_PALETTE] = next.colorPalette.name
+            prefs[Keys.CUSTOM_ACCENT_ARGB] = next.customAccentArgb
+            prefs[Keys.APP_FONT] = next.appFont.name
+            prefs[Keys.LYRICS_FONT] = next.lyricsFont.name
+            prefs[Keys.FONT_SCALE] = next.fontScale.coerceIn(0.85f, 1.25f)
             prefs[Keys.CORNER_STYLE] = next.cornerStyle.name
             prefs[Keys.LIST_DENSITY] = next.listDensity.name
             prefs[Keys.COVER_ART_STYLE] = next.coverArtStyle.name
+            prefs[Keys.PLAYER_BG_STYLE] = next.playerBgStyle.name
+            prefs[Keys.VINYL_SPIN_SPEED] = next.vinylSpinSpeed.coerceIn(0.4f, 2.0f)
             prefs[Keys.REFRESH_RATE_MODE] = next.refreshRateMode.name
             prefs[Keys.AMBIENT_GLOW] = next.ambientGlowIntensity
             prefs[Keys.LYRICS_FONT_SIZE] = next.lyricsFontSizeSp
             prefs[Keys.LYRICS_CENTER_ALIGN] = next.lyricsCenterAlign
+            prefs[Keys.SHOW_LYRICS_TRANSLATION] = next.showLyricsTranslation
+            prefs[Keys.SHOW_QUALITY_BADGES] = next.showQualityBadges
+            prefs[Keys.SHOW_QUICK_SHORTCUT_DECK] = next.showQuickShortcutDeck
         }
     }
 
@@ -143,6 +188,19 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.LYRICS_API_KEY] = config.apiKey.trim()
             prefs[Keys.LYRICS_API_MODEL] = config.model.trim()
             prefs[Keys.LYRICS_API_LANGUAGE] = config.language.trim()
+        }
+    }
+
+    suspend fun updateTranslationConfig(transform: (TranslationConfig) -> TranslationConfig) {
+        context.dataStore.edit { prefs ->
+            val next = transform(readTranslationConfig(prefs))
+            prefs[Keys.TRANSLATION_ENGINE_MODE] = next.engineMode.name
+            prefs[Keys.AUTO_RECOGNIZE_ALL_AUDIO] = next.autoRecognizeAllAudio
+            prefs[Keys.AUTO_TRANSLATE_FOREIGN_LYRICS] = next.autoTranslateForeignLyrics
+            prefs[Keys.TRANSLATION_PROVIDER] = next.provider.name
+            prefs[Keys.TRANSLATION_BASE_URL] = next.baseUrl.trim()
+            prefs[Keys.TRANSLATION_API_KEY] = next.apiKey.trim()
+            prefs[Keys.TRANSLATION_MODEL] = next.model.trim()
         }
     }
 

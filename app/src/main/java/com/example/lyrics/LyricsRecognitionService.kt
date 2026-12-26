@@ -59,7 +59,7 @@ class LyricsRecognitionService(private val context: Context) {
                 if (exactUrl != null) {
                     val req = Request.Builder()
                         .url(exactUrl)
-                        .header("User-Agent", "LingYingPlayer/2.0 (Android)")
+                        .header("User-Agent", "LingYingPlayer/3.0 (Android)")
                         .get()
                         .build()
                     runCatching {
@@ -87,6 +87,22 @@ class LyricsRecognitionService(private val context: Context) {
         }
     }
 
+    /**
+     * Picks the single best online match for automatic background recognition.
+     * Prefers synced LRC whose duration is within 8 seconds of the local track.
+     */
+    suspend fun findBestAutoMatch(track: MediaFile): LyricsCandidate? {
+        val candidates = matchOnlineLyrics(track).getOrNull().orEmpty()
+        if (candidates.isEmpty()) return null
+        val trackSec = track.durationMs / 1000.0
+        val closeSynced = candidates.firstOrNull { cand ->
+            cand.hasSynced && (trackSec <= 0.0 || cand.durationSec <= 0.0 || abs(cand.durationSec - trackSec) <= 8.0)
+        }
+        return closeSynced
+            ?: candidates.firstOrNull { it.hasSynced }
+            ?: candidates.firstOrNull { it.bestLyrics.isNotBlank() }
+    }
+
     suspend fun searchOnlineLyrics(query: String, targetDurationSec: Double = 0.0): Result<List<LyricsCandidate>> =
         withContext(Dispatchers.IO) {
             runCatching { searchOnlineLyricsInternal(query.trim(), targetDurationSec) }
@@ -100,7 +116,7 @@ class LyricsRecognitionService(private val context: Context) {
 
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "LingYingPlayer/2.0 (Android)")
+            .header("User-Agent", "LingYingPlayer/3.0 (Android)")
             .get()
             .build()
 

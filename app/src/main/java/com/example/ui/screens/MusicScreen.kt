@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,24 +30,30 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -58,10 +63,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -82,14 +89,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.R
+import com.example.model.AutoBatchLyricsProgress
+import com.example.model.CustomSongCategory
 import com.example.model.MediaFile
 import com.example.model.MusicCategory
 import com.example.model.SleepTimerState
 import com.example.model.SortOrder
 import com.example.model.UiCustomizationConfig
 import com.example.model.formatDuration
-import com.example.ui.theme.TechMonoFontFamily
+import com.example.ui.components.categoryAccentColor
 import com.example.viewmodel.MediaGroup
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,6 +107,10 @@ import com.example.viewmodel.MediaGroup
 fun MusicScreen(
     audioList: List<MediaFile>,
     groups: List<MediaGroup>,
+    customCategories: List<CustomSongCategory>,
+    songCategoryIdsMap: Map<String, Set<Long>>,
+    savedLyricsUris: Set<String>,
+    autoBatchProgress: AutoBatchLyricsProgress,
     selectedCategory: MusicCategory,
     selectedGroupKey: String?,
     searchQuery: String,
@@ -117,7 +131,15 @@ fun MusicScreen(
     onPlayNext: (MediaFile) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onAddToPlaylist: (MediaFile) -> Unit,
+    onAssignCustomCategory: (MediaFile) -> Unit,
+    onCreateCustomCategoryClick: () -> Unit,
+    onEditCustomCategoryClick: (CustomSongCategory) -> Unit,
+    onDeleteCustomCategory: (Long) -> Unit,
+    onBatchAddSongsToCategory: (CustomSongCategory) -> Unit,
+    onRemoveSongFromCategory: (Long, String) -> Unit,
     onRecognizeLyrics: (MediaFile) -> Unit,
+    onOpenGlobalAutoLyricsCenter: () -> Unit,
+    onCancelAutoBatchLyrics: () -> Unit,
     onShowDetails: (MediaFile) -> Unit,
     onOpenScanSheet: () -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -131,6 +153,10 @@ fun MusicScreen(
     val activeGroup = remember(groups, selectedGroupKey) {
         if (selectedGroupKey == null) null else groups.firstOrNull { it.key == selectedGroupKey }
     }
+    val activeCustomCategory = remember(customCategories, activeGroup) {
+        activeGroup?.customCategoryId?.let { id -> customCategories.firstOrNull { it.id == id } }
+    }
+    val categoryById = remember(customCategories) { customCategories.associateBy { it.id } }
 
     BackHandler(enabled = activeGroup != null) {
         onSelectGroup(null)
@@ -153,15 +179,33 @@ fun MusicScreen(
                         Text(
                             text = activeGroup.subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 } else {
                     Column {
-                        Text("音乐库", style = MaterialTheme.typography.headlineSmall)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("音乐库", style = MaterialTheme.typography.headlineSmall)
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                         Text(
-                            text = if (audioList.isEmpty()) "无损本地音乐播放引擎"
-                            else "共 ${audioList.size} 首 · ${losslessCount} 首无损",
+                            text = if (audioList.isEmpty()) "无损本地音乐 · 自动识词与双语翻译"
+                            else "共 ${audioList.size} 首 · ${losslessCount} 首无损 · 已配词 ${savedLyricsUris.size}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -189,20 +233,20 @@ fun MusicScreen(
                     )
                 }
                 IconButton(
+                    onClick = onOpenGlobalAutoLyricsCenter,
+                    modifier = Modifier.testTag("music_auto_lyrics_center_button")
+                ) {
+                    Icon(Icons.Rounded.Translate, contentDescription = "自动识词与外语翻译")
+                }
+                IconButton(
                     onClick = onOpenScanSheet,
                     modifier = Modifier.testTag("music_scan_button")
                 ) {
                     Icon(Icons.Rounded.Radar, contentDescription = "本地媒体扫描")
                 }
-                IconButton(
-                    onClick = onOpenFloatingLyrics,
-                    modifier = Modifier.testTag("music_desktop_lyrics_button")
-                ) {
-                    Icon(Icons.Rounded.Subtitles, contentDescription = "桌面悬浮歌词")
-                }
                 Box {
                     IconButton(onClick = { showSortMenu = true }) {
-                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "排序方式")
+                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "排序与设置")
                     }
                     DropdownMenu(
                         expanded = showSortMenu,
@@ -224,6 +268,14 @@ fun MusicScreen(
                             )
                         }
                         DropdownMenuItem(
+                            text = { Text("桌面悬浮歌词") },
+                            leadingIcon = { Icon(Icons.Rounded.Subtitles, contentDescription = null) },
+                            onClick = {
+                                showSortMenu = false
+                                onOpenFloatingLyrics()
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text(if (sleepTimer.isActive) "定时关闭 (已开启)" else "定时关闭") },
                             leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
                             onClick = {
@@ -232,7 +284,7 @@ fun MusicScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("外观与偏好设置") },
+                            text = { Text("外观、字体与 120Hz 定制") },
                             leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
                             onClick = {
                                 showSortMenu = false
@@ -269,6 +321,65 @@ fun MusicScreen(
             )
         }
 
+        // Live Background Auto-Recognition & Foreign Translation Banner
+        AnimatedVisibility(visible = autoBatchProgress.isRunning) {
+            Surface(
+                onClick = onOpenGlobalAutoLyricsCenter,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "自动识别与翻译全库 (${autoBatchProgress.processedCount}/${autoBatchProgress.totalCount}) · ${autoBatchProgress.currentTitle}",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = autoBatchProgress.statusNote.ifBlank { "正在自动匹配同步歌词并翻译外语歌曲…" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = onCancelAutoBatchLyrics) {
+                            Icon(
+                                Icons.Rounded.StopCircle,
+                                contentDescription = "暂停自动识别",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = {
+                            if (autoBatchProgress.totalCount > 0)
+                                autoBatchProgress.processedCount.toFloat() / autoBatchProgress.totalCount
+                            else 0f
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
         // Category Filter Bar + Quick Feature Helper Deck
         if (activeGroup == null) {
             LazyRow(
@@ -280,66 +391,152 @@ fun MusicScreen(
                         selected = selectedCategory == category,
                         onClick = { onSelectCategory(category) },
                         label = { Text(category.label) },
-                        leadingIcon = if (category == MusicCategory.LOSSLESS) {
-                            {
-                                Icon(
-                                    Icons.Rounded.GraphicEq,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.tertiary
-                                )
+                        leadingIcon = when (category) {
+                            MusicCategory.CUSTOM -> {
+                                {
+                                    Icon(
+                                        Icons.Rounded.Category,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
-                        } else null,
+                            MusicCategory.LOSSLESS -> {
+                                {
+                                    Icon(
+                                        Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
+                            else -> null
+                        },
                         modifier = Modifier.testTag("music_cat_${category.name.lowercase()}")
                     )
                 }
             }
 
-            // Feature Shortcut Deck with clear helper captions underneath each feature
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item(key = "quick_scan") {
-                    FeatureShortcutPill(
-                        icon = Icons.Rounded.Radar,
-                        title = "本地扫描",
-                        caption = "全机/自定义目录",
-                        onClick = onOpenScanSheet
-                    )
-                }
-                item(key = "quick_appearance") {
-                    FeatureShortcutPill(
-                        icon = Icons.Rounded.Palette,
-                        title = "界面定制",
-                        caption = "配色·黑胶·120Hz",
-                        onClick = onOpenSettings
-                    )
-                }
-                item(key = "quick_floating_lyrics") {
-                    FeatureShortcutPill(
-                        icon = Icons.Rounded.Subtitles,
-                        title = "桌面歌词",
-                        caption = "跨应用悬浮同步",
-                        onClick = onOpenFloatingLyrics
-                    )
-                }
-                item(key = "quick_sleep") {
-                    FeatureShortcutPill(
-                        icon = Icons.Rounded.Timer,
-                        title = "定时关闭",
-                        caption = if (sleepTimer.isActive) "计时已开启" else "到点渐弱暂停",
-                        onClick = onOpenSleepTimer
-                    )
+            if (customization.showQuickShortcutDeck) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item(key = "quick_auto_translate") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.Translate,
+                            title = "自动识词/翻译",
+                            caption = "离线翻译·DeepSeek",
+                            onClick = onOpenGlobalAutoLyricsCenter
+                        )
+                    }
+                    item(key = "quick_custom_cat") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.Category,
+                            title = "自定义分类",
+                            caption = "按心情/曲风归类",
+                            onClick = { onSelectCategory(MusicCategory.CUSTOM) }
+                        )
+                    }
+                    item(key = "quick_appearance") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.Palette,
+                            title = "外观与字体",
+                            caption = "9款字体·配色·120Hz",
+                            onClick = onOpenSettings
+                        )
+                    }
+                    item(key = "quick_scan") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.Radar,
+                            title = "本地扫描",
+                            caption = "全机/自定义目录",
+                            onClick = onOpenScanSheet
+                        )
+                    }
+                    item(key = "quick_floating_lyrics") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.Subtitles,
+                            title = "桌面歌词",
+                            caption = "跨应用悬浮同步",
+                            onClick = onOpenFloatingLyrics
+                        )
+                    }
+                    item(key = "quick_sleep") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.Timer,
+                            title = "定时关闭",
+                            caption = if (sleepTimer.isActive) "计时已开启" else "到点渐弱暂停",
+                            onClick = onOpenSleepTimer
+                        )
+                    }
                 }
             }
         }
 
-        // Permission Prompt Banner if needed
-        if (!hasMediaPermission && audioList.isEmpty()) {
+        // Main Content
+        if (selectedCategory == MusicCategory.CUSTOM && activeGroup == null) {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(key = "create_custom_category_header", contentType = "cat_header") {
+                    Surface(
+                        onClick = onCreateCustomCategoryClick,
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("create_custom_category_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = CircleShape,
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("新建歌曲自定义分类", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "按曲风、语种、心情或使用场景自由分组管理您的音乐",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                items(groups, key = { it.key }, contentType = { "custom_category_card" }) { group ->
+                    val catObj = group.customCategoryId?.let { categoryById[it] }
+                    CustomCategoryCardRow(
+                        group = group,
+                        onClick = { onSelectGroup(group.key) },
+                        onEdit = { catObj?.let(onEditCustomCategoryClick) },
+                        onBatchAdd = { catObj?.let(onBatchAddSongsToCategory) },
+                        onDelete = { catObj?.let { onDeleteCustomCategory(it.id) } }
+                    )
+                }
+            }
+        } else if (!hasMediaPermission && audioList.isEmpty()) {
             PermissionAndScanCard(
                 title = "授权访问本地音乐库",
-                description = "授权后即刻展示设备中所有 FLAC / WAV / ALAC / MP3 音乐与同步歌词，或直接选择文件夹深度扫描。",
+                description = "授权后即刻展示设备中所有 FLAC / WAV / ALAC / MP3 音乐，自动识别同步歌词并支持外语翻译。",
                 onRequestPermission = onRequestPermission,
                 onOpenScan = onOpenScanSheet,
                 isVideo = false
@@ -366,7 +563,7 @@ fun MusicScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(groups, key = { it.key }) { group ->
+                        items(groups, key = { it.key }, contentType = { "album_card" }) { group ->
                             AlbumGroupCard(
                                 group = group,
                                 onClick = { onSelectGroup(group.key) }
@@ -379,7 +576,7 @@ fun MusicScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(groups, key = { it.key }) { group ->
+                        items(groups, key = { it.key }, contentType = { "music_group" }) { group ->
                             MusicGroupRow(
                                 group = group,
                                 isFolder = selectedCategory == MusicCategory.FOLDER,
@@ -393,7 +590,7 @@ fun MusicScreen(
                     contentPadding = PaddingValues(bottom = 108.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    item(key = "music_action_header") {
+                    item(key = "music_action_header", contentType = "action_header") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -413,16 +610,52 @@ fun MusicScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text("全部播放 (${displayedTracks.size})")
                             }
-                            FilledTonalButton(
-                                onClick = { onShufflePlay(displayedTracks) },
-                                enabled = displayedTracks.isNotEmpty(),
+                            if (activeCustomCategory != null) {
+                                FilledTonalButton(
+                                    onClick = { onBatchAddSongsToCategory(activeCustomCategory) },
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("添加歌曲")
+                                }
+                            } else {
+                                FilledTonalButton(
+                                    onClick = { onShufflePlay(displayedTracks) },
+                                    enabled = displayedTracks.isNotEmpty(),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("music_shuffle_button")
+                                ) {
+                                    Icon(Icons.Rounded.Shuffle, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("随机")
+                                }
+                            }
+                        }
+                    }
+
+                    if (displayedTracks.isEmpty() && activeCustomCategory != null) {
+                        item(key = "empty_custom_category") {
+                            Column(
                                 modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("music_shuffle_button")
+                                    .fillMaxWidth()
+                                    .padding(36.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.Shuffle, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("随机")
+                                Icon(
+                                    Icons.Rounded.Category,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(44.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text("该分类下暂无歌曲", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "点击上方「添加歌曲」，或在任意歌曲的右侧菜单中选择「归入自定义分类」",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -432,20 +665,141 @@ fun MusicScreen(
                         key = { _, item -> item.uri },
                         contentType = { _, _ -> "audio_track" }
                     ) { index, track ->
+                        val assignedCategories = (songCategoryIdsMap[track.uri] ?: emptySet())
+                            .mapNotNull { categoryById[it] }
                         AudioTrackRow(
                             track = track,
                             customization = customization,
+                            hasLyrics = track.uri in savedLyricsUris || !track.lrcUri.isNullOrBlank(),
+                            assignedCategories = assignedCategories,
                             isCurrent = track.uri == currentPlayingUri,
                             isPlaying = isPlaying && track.uri == currentPlayingUri,
                             isFavorite = track.uri in favoriteUris,
+                            activeCustomCategoryId = activeCustomCategory?.id,
                             onClick = { onPlayTrack(displayedTracks, index) },
                             onToggleFavorite = { onToggleFavorite(track.uri) },
                             onPlayNext = { onPlayNext(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) },
+                            onAssignCustomCategory = { onAssignCustomCategory(track) },
+                            onRemoveFromActiveCategory = {
+                                activeCustomCategory?.let { onRemoveSongFromCategory(it.id, track.uri) }
+                            },
                             onRecognizeLyrics = { onRecognizeLyrics(track) },
                             onShowDetails = { onShowDetails(track) }
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomCategoryCardRow(
+    group: MediaGroup,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onBatchAdd: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val accent = categoryAccentColor(group.colorIndex)
+
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (group.coverUri != null) {
+                    AsyncImage(
+                        model = group.coverUri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.Label,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                    Text(
+                        text = group.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = group.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "分类操作")
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("批量添加歌曲") },
+                        leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onBatchAdd()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("编辑名称与颜色") },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onEdit()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("删除分类", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        }
+                    )
                 }
             }
         }
@@ -500,13 +854,18 @@ fun FeatureShortcutPill(
 fun AudioTrackRow(
     track: MediaFile,
     customization: UiCustomizationConfig,
+    hasLyrics: Boolean,
+    assignedCategories: List<CustomSongCategory>,
     isCurrent: Boolean,
     isPlaying: Boolean,
     isFavorite: Boolean,
+    activeCustomCategoryId: Long?,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onAssignCustomCategory: () -> Unit,
+    onRemoveFromActiveCategory: () -> Unit,
     onRecognizeLyrics: () -> Unit,
     onShowDetails: () -> Unit
 ) {
@@ -579,29 +938,58 @@ fun AudioTrackRow(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    if (track.isLossless) {
+                    if (customization.showQualityBadges) {
+                        if (track.isLossless) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    text = track.audioQualityBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        } else if (track.extension.isNotBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    text = track.extension.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (hasLyrics) {
                         Surface(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = track.audioQualityBadge,
+                                text = "词",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
-                    } else if (track.extension.isNotBlank()) {
+                    }
+                    assignedCategories.take(1).forEach { cat ->
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            color = categoryAccentColor(cat.colorIndex).copy(alpha = 0.22f),
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = track.extension.uppercase(),
+                                text = cat.name,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = categoryAccentColor(cat.colorIndex),
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
@@ -638,11 +1026,36 @@ fun AudioTrackRow(
                     DropdownMenuItem(
                         text = {
                             Column {
-                                Text("智能识别歌词")
-                                Text("在线匹配 / AI 语音 API 识词", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("归入自定义分类")
+                                Text("按心情/语种/曲风多标签管理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         },
-                        leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        leadingIcon = { Icon(Icons.Rounded.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            menuExpanded = false
+                            onAssignCustomCategory()
+                        }
+                    )
+                    if (activeCustomCategoryId != null) {
+                        DropdownMenuItem(
+                            text = { Text("从此分类移出", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.RemoveCircleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onRemoveFromActiveCategory()
+                            }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text("智能识词与外语翻译")
+                                Text("在线匹配 / 离线翻译 / DeepSeek AI", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
                         onClick = {
                             menuExpanded = false
                             onRecognizeLyrics()

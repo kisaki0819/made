@@ -5,6 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.lyrics.LrcParser
+import com.example.lyrics.LyricsTranslationService
+import com.example.model.AutoBatchLyricsProgress
+import com.example.model.CustomSongCategory
 import com.example.model.FloatingLyricsConfig
 import com.example.model.LyricsApiConfig
 import com.example.model.LyricsCandidate
@@ -15,9 +19,13 @@ import com.example.model.PlaylistSummary
 import com.example.model.ScanProgressState
 import com.example.model.SortOrder
 import com.example.model.ThemeMode
+import com.example.model.TranslationConfig
 import com.example.model.UiCustomizationConfig
 import com.example.model.VideoCategory
 import com.example.player.AudioPlaybackUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,9 +35,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class MediaGroup(
@@ -37,7 +48,9 @@ data class MediaGroup(
     val title: String,
     val subtitle: String,
     val coverUri: String?,
-    val items: List<MediaFile>
+    val items: List<MediaFile>,
+    val customCategoryId: Long? = null,
+    val colorIndex: Int = 0
 )
 
 class MainViewModel(private val container: AppContainer) : ViewModel() {
@@ -45,6 +58,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val repository = container.repository
     private val preferences = container.preferences
     private val lyricsRecognition = container.lyricsRecognitionService
+    private val lyricsTranslation = container.lyricsTranslationService
     val coordinator = container.playbackCoordinator
 
     val playbackState: StateFlow<AudioPlaybackUiState> = coordinator.state
@@ -56,8 +70,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val lyricsApiConfig: StateFlow<LyricsApiConfig> = preferences.lyricsApiConfig
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LyricsApiConfig())
 
+    val translationConfig: StateFlow<TranslationConfig> = preferences.translationConfig
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TranslationConfig())
+
     private val _lyricsRecognitionState = MutableStateFlow(LyricsRecognitionUiState())
     val lyricsRecognitionState: StateFlow<LyricsRecognitionUiState> = _lyricsRecognitionState.asStateFlow()
+
+    private val _autoBatchProgress = MutableStateFlow(AutoBatchLyricsProgress())
+    val autoBatchProgress: StateFlow<AutoBatchLyricsProgress> = _autoBatchProgress.asStateFlow()
 
     val themeMode: StateFlow<ThemeMode> = preferences.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.DARK)
@@ -83,7 +103,16 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val playlists: StateFlow<List<PlaylistSummary>> = repository.playlists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val customCategories: StateFlow<List<CustomSongCategory>> = repository.customCategories
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val songCategoryIdsMap: StateFlow<Map<String, Set<Long>>> = repository.songCategoryIdsMap
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     val favoriteUris: StateFlow<Set<String>> = repository.favoriteUris
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val savedLyricsUris: StateFlow<Set<String>> = repository.savedLyricsUris
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     // Music filters
@@ -111,8 +140,12 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val scanState: StateFlow<ScanProgressState> = _scanState.asStateFlow()
 
     // User toast messages
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 6)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private var batchAutoLyricsJob: Job? = null
+    private val attemptedAutoUris = mutableSetOf<String>()
+    private var hasTriggeredInitialAutoRecognize = false
 
     // Filtered & sorted audio list
     val filteredAudio: StateFlow<List<MediaFile>> = combine(
@@ -137,12 +170,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         sortMediaList(categorized, sort)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Grouped audio (for Artist / Album / Folder categories)
+    // Grouped audio (for Custom / Artist / Album / Folder categories)
     val musicGroups: StateFlow<List<MediaGroup>> = combine(
         filteredAudio,
-        musicCategory
-    ) { list, category ->
+        musicCategory,
+        customCategories,
+        songCategoryIdsMap
+    ) { list, category, customCats, catMap ->
         when (category) {
+            MusicCategory.CUSTOM -> customCats.map { cat ->
+                val matched = list.filter { track -> cat.id in (catMap[track.uri] ?: emptySet()) }
+                MediaGroup(
+                    key = "custom_${cat.id}",
+                    title = cat.name,
+                    subtitle = buildString {
+                        append("${matched.size} 首歌曲")
+                        if (cat.description.isNotBlank()) append(" · ${cat.description}")
+                    },
+                    coverUri = matched.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri ?: cat.coverUri,
+                    items = matched,
+                    customCategoryId = cat.id,
+                    colorIndex = cat.colorIndex
+                )
+            }
             MusicCategory.ARTIST -> list.groupBy { it.artist }.map { (artist, items) ->
                 MediaGroup(
                     key = artist,
@@ -254,6 +304,30 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         coordinator.ensureConnected()
         viewModelScope.launch {
             repository.ensureBuiltInPlaylists()
+            refreshDownloadedOfflineLanguages()
+        }
+        // Automatically recognize & translate all local audio tracks when the library loads
+        viewModelScope.launch {
+            allAudio.collect { tracks ->
+                if (tracks.isNotEmpty() && !hasTriggeredInitialAutoRecognize) {
+                    val cfg = preferences.translationConfig.first()
+                    if (cfg.autoRecognizeAllAudio) {
+                        hasTriggeredInitialAutoRecognize = true
+                        startAutoRecognizeAllAudio(tracks, forceRetry = false)
+                    }
+                }
+            }
+        }
+        // Also prioritize instant auto-recognition + translation whenever the playing track changes
+        viewModelScope.launch {
+            playbackState
+                .map { it.currentTrack }
+                .distinctUntilChanged { a, b -> a?.uri == b?.uri }
+                .collect { track ->
+                    if (track != null) {
+                        autoProcessSingleTrackIfNeeded(track)
+                    }
+                }
         }
     }
 
@@ -310,34 +384,284 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun updateTranslationConfig(transform: (TranslationConfig) -> TranslationConfig) {
+        viewModelScope.launch {
+            preferences.updateTranslationConfig(transform)
+        }
+    }
+
+    fun saveTranslationConfigWithToast(config: TranslationConfig) {
+        viewModelScope.launch {
+            preferences.updateTranslationConfig { config }
+            _messages.tryEmit("歌词翻译与自动识词设置已保存")
+        }
+    }
+
     fun resetLyricsRecognitionState() {
-        _lyricsRecognitionState.value = LyricsRecognitionUiState()
+        val currentOffline = _lyricsRecognitionState.value.downloadedOfflineLanguages
+        _lyricsRecognitionState.value = LyricsRecognitionUiState(
+            downloadedOfflineLanguages = currentOffline
+        )
+        refreshDownloadedOfflineLanguages()
+    }
+
+    fun refreshDownloadedOfflineLanguages() {
+        viewModelScope.launch {
+            val langs = lyricsTranslation.getDownloadedOfflineLanguages()
+            _lyricsRecognitionState.update { it.copy(downloadedOfflineLanguages = langs) }
+        }
+    }
+
+    fun downloadOfflineLanguagePack(langCode: String) {
+        val langName = LyricsTranslationService.languageDisplayName(langCode)
+        viewModelScope.launch {
+            _lyricsRecognitionState.update {
+                it.copy(
+                    isTranslating = true,
+                    errorMessage = null,
+                    statusText = "正在下载「${langName} → 中文」离线翻译包（约 30MB）…"
+                )
+            }
+            val result = lyricsTranslation.downloadOfflineLanguagePack(langCode)
+            result.fold(
+                onSuccess = {
+                    val langs = lyricsTranslation.getDownloadedOfflineLanguages()
+                    _lyricsRecognitionState.update {
+                        it.copy(
+                            isTranslating = false,
+                            statusText = "「${langName}」离线翻译包已就绪，断网也能自动翻译！",
+                            downloadedOfflineLanguages = langs
+                        )
+                    }
+                    _messages.tryEmit("已下载「${langName}」本机离线翻译包")
+                },
+                onFailure = { e ->
+                    _lyricsRecognitionState.update {
+                        it.copy(
+                            isTranslating = false,
+                            errorMessage = e.message ?: "离线包下载失败，请检查网络连接后重试"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun deleteOfflineLanguagePack(langCode: String) {
+        val langName = LyricsTranslationService.languageDisplayName(langCode)
+        viewModelScope.launch {
+            lyricsTranslation.deleteOfflineLanguagePack(langCode)
+            refreshDownloadedOfflineLanguages()
+            _messages.tryEmit("已移除「${langName}」离线翻译包")
+        }
+    }
+
+    /**
+     * Automatically recognizes lyrics (and translates foreign lyrics to Chinese) for every audio file in the library.
+     */
+    fun triggerAutoRecognizeAllAudio(forceRetry: Boolean = false) {
+        val list = allAudio.value
+        if (list.isEmpty()) {
+            _messages.tryEmit("当前本地音乐库为空，请先扫描本地音频")
+            return
+        }
+        startAutoRecognizeAllAudio(list, forceRetry = forceRetry)
+    }
+
+    fun cancelAutoBatchLyrics() {
+        batchAutoLyricsJob?.cancel()
+        batchAutoLyricsJob = null
+        _autoBatchProgress.update {
+            it.copy(isRunning = false, statusNote = "已暂停自动识别")
+        }
+    }
+
+    private fun startAutoRecognizeAllAudio(tracks: List<MediaFile>, forceRetry: Boolean) {
+        if (batchAutoLyricsJob?.isActive == true) return
+        if (forceRetry) attemptedAutoUris.clear()
+
+        batchAutoLyricsJob = viewModelScope.launch(Dispatchers.IO) {
+            val savedUris = repository.getSavedLyricsUris()
+            val tCfg = preferences.translationConfig.first()
+
+            val pending = tracks.filter { track ->
+                val alreadySaved = track.uri in savedUris
+                if (forceRetry) {
+                    // When user explicitly requests a full pass, re-check missing lyrics OR foreign lyrics needing translation
+                    !alreadySaved || (tCfg.autoTranslateForeignLyrics && track.uri !in attemptedAutoUris)
+                } else {
+                    !alreadySaved && track.uri !in attemptedAutoUris
+                }
+            }
+
+            if (pending.isEmpty()) {
+                if (forceRetry) {
+                    _messages.tryEmit("所有本地音乐均已完成歌词识别")
+                }
+                return@launch
+            }
+
+            var matched = 0
+            var translated = 0
+
+            _autoBatchProgress.value = AutoBatchLyricsProgress(
+                isRunning = true,
+                totalCount = pending.size,
+                processedCount = 0,
+                matchedCount = 0,
+                translatedCount = 0,
+                statusNote = "正在自动识别全库歌词与外语翻译…"
+            )
+
+            pending.forEachIndexed { index, track ->
+                if (!isActive) return@launch
+                attemptedAutoUris.add(track.uri)
+
+                _autoBatchProgress.update {
+                    it.copy(
+                        currentTitle = track.title,
+                        processedCount = index + 1
+                    )
+                }
+
+                // 1. Check existing saved / sibling / embedded lyrics first
+                var rawLrc = repository.getRawLyricsForTrack(track)
+                var fetchedOnline = false
+
+                // 2. If still missing, query free online LRCLIB
+                if (rawLrc.isNullOrBlank()) {
+                    val best = lyricsRecognition.findBestAutoMatch(track)
+                    if (best != null && best.bestLyrics.isNotBlank()) {
+                        rawLrc = best.bestLyrics
+                        fetchedOnline = true
+                    }
+                }
+
+                if (!rawLrc.isNullOrBlank()) {
+                    var finalLrc = rawLrc
+                    val liveConfig = preferences.translationConfig.first()
+                    if (liveConfig.autoTranslateForeignLyrics) {
+                        val parsed = LrcParser.parse(finalLrc, 0L)
+                        if (lyricsTranslation.needsChineseTranslation(parsed)) {
+                            _autoBatchProgress.update {
+                                it.copy(statusNote = "检测到外语歌词，正在自动翻译「${track.title}」…")
+                            }
+                            val trOutcome = lyricsTranslation.translateLyricsToBilingualLrc(
+                                rawLrc = finalLrc,
+                                config = liveConfig
+                            ).getOrNull()
+                            if (trOutcome != null && !trOutcome.alreadyChinese) {
+                                finalLrc = trOutcome.bilingualLrc
+                                translated++
+                            }
+                        }
+                    }
+
+                    if (fetchedOnline || finalLrc != rawLrc || track.uri !in savedUris) {
+                        repository.saveManualLyrics(track.uri, finalLrc, 0L)
+                        matched++
+                        if (coordinator.state.value.currentTrack?.uri == track.uri) {
+                            coordinator.loadLyricsForCurrentTrack()
+                        }
+                    }
+                }
+
+                _autoBatchProgress.update {
+                    it.copy(
+                        matchedCount = matched,
+                        translatedCount = translated,
+                        statusNote = "已自动匹配 $matched 首 · 自动翻译 $translated 首"
+                    )
+                }
+                // Gentle pacing so free online词库 stays fast and responsive
+                delay(320L)
+            }
+
+            _autoBatchProgress.update {
+                it.copy(
+                    isRunning = false,
+                    statusNote = "全库自动识词完成：匹配 $matched 首，翻译 $translated 首"
+                )
+            }
+            if (matched > 0 || translated > 0) {
+                _messages.tryEmit("自动识词完成：已匹配 $matched 首歌词，自动翻译 $translated 首外语歌曲")
+            }
+        }
+    }
+
+    private suspend fun autoProcessSingleTrackIfNeeded(track: MediaFile) {
+        val cfg = preferences.translationConfig.first()
+        if (!cfg.autoRecognizeAllAudio && !cfg.autoTranslateForeignLyrics) return
+        if (track.uri in attemptedAutoUris) return
+
+        var rawLrc = repository.getRawLyricsForTrack(track)
+        var changed = false
+
+        if (rawLrc.isNullOrBlank() && cfg.autoRecognizeAllAudio) {
+            attemptedAutoUris.add(track.uri)
+            val best = lyricsRecognition.findBestAutoMatch(track)
+            if (best != null && best.bestLyrics.isNotBlank()) {
+                rawLrc = best.bestLyrics
+                changed = true
+            }
+        }
+
+        if (!rawLrc.isNullOrBlank() && cfg.autoTranslateForeignLyrics) {
+            val parsed = LrcParser.parse(rawLrc, 0L)
+            if (lyricsTranslation.needsChineseTranslation(parsed)) {
+                attemptedAutoUris.add(track.uri)
+                val tr = lyricsTranslation.translateLyricsToBilingualLrc(rawLrc, cfg).getOrNull()
+                if (tr != null && !tr.alreadyChinese) {
+                    rawLrc = tr.bilingualLrc
+                    changed = true
+                }
+            }
+        }
+
+        if (changed && !rawLrc.isNullOrBlank()) {
+            repository.saveManualLyrics(track.uri, rawLrc, 0L)
+            if (coordinator.state.value.currentTrack?.uri == track.uri) {
+                coordinator.loadLyricsForCurrentTrack()
+            }
+        }
     }
 
     fun autoMatchOnlineLyrics(track: MediaFile) {
         viewModelScope.launch {
-            _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                isRecognizing = true,
-                statusText = "正在从在线词库匹配「${track.title}」的同步歌词…"
-            )
+            _lyricsRecognitionState.update {
+                it.copy(
+                    isRecognizing = true,
+                    errorMessage = null,
+                    statusText = "正在从在线词库匹配「${track.title}」的同步歌词…"
+                )
+            }
             val result = lyricsRecognition.matchOnlineLyrics(track)
             result.fold(
                 onSuccess = { list ->
                     if (list.isEmpty()) {
-                        _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                            errorMessage = "未找到精确匹配结果，可尝试修改关键词搜索，或使用「自接 AI 语音 API」直接听歌识词"
-                        )
+                        _lyricsRecognitionState.update {
+                            it.copy(
+                                isRecognizing = false,
+                                errorMessage = "未找到精确匹配结果，可尝试修改关键词搜索，或使用「自接 AI 语音 API」直接听歌识词"
+                            )
+                        }
                     } else {
-                        _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                            candidates = list,
-                            statusText = "找到 ${list.size} 条匹配歌词"
-                        )
+                        _lyricsRecognitionState.update {
+                            it.copy(
+                                isRecognizing = false,
+                                candidates = list,
+                                statusText = "找到 ${list.size} 条匹配歌词"
+                            )
+                        }
                     }
                 },
                 onFailure = { e ->
-                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                        errorMessage = e.message ?: "在线歌词匹配失败，请检查网络连接"
-                    )
+                    _lyricsRecognitionState.update {
+                        it.copy(
+                            isRecognizing = false,
+                            errorMessage = e.message ?: "在线歌词匹配失败，请检查网络连接"
+                        )
+                    }
                 }
             )
         }
@@ -345,25 +669,36 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun searchOnlineLyrics(query: String, track: MediaFile) {
         viewModelScope.launch {
-            _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                isRecognizing = true,
-                statusText = "正在搜索「$query」…"
-            )
+            _lyricsRecognitionState.update {
+                it.copy(
+                    isRecognizing = true,
+                    errorMessage = null,
+                    statusText = "正在搜索「$query」…"
+                )
+            }
             val result = lyricsRecognition.searchOnlineLyrics(query, track.durationMs / 1000.0)
             result.fold(
                 onSuccess = { list ->
                     if (list.isEmpty()) {
-                        _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                            errorMessage = "没有找到包含「$query」的歌词，建议简化歌名或去除括号后缀重试"
-                        )
+                        _lyricsRecognitionState.update {
+                            it.copy(
+                                isRecognizing = false,
+                                errorMessage = "没有找到包含「$query」的歌词，建议简化歌名或去除括号后缀重试"
+                            )
+                        }
                     } else {
-                        _lyricsRecognitionState.value = LyricsRecognitionUiState(candidates = list)
+                        _lyricsRecognitionState.update {
+                            it.copy(isRecognizing = false, candidates = list)
+                        }
                     }
                 },
                 onFailure = { e ->
-                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                        errorMessage = e.message ?: "歌词搜索失败，请检查网络"
-                    )
+                    _lyricsRecognitionState.update {
+                        it.copy(
+                            isRecognizing = false,
+                            errorMessage = e.message ?: "歌词搜索失败，请检查网络"
+                        )
+                    }
                 }
             )
         }
@@ -373,23 +708,118 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val raw = candidate.bestLyrics
         if (raw.isBlank()) return
         viewModelScope.launch {
-            repository.saveManualLyrics(track.uri, raw, 0L)
+            var finalLrc = raw
+            val tCfg = preferences.translationConfig.first()
+            if (tCfg.autoTranslateForeignLyrics) {
+                val parsed = LrcParser.parse(raw, 0L)
+                if (lyricsTranslation.needsChineseTranslation(parsed)) {
+                    _messages.tryEmit("检测到外语歌词，正在后台自动翻译为中英/双语…")
+                    val tr = lyricsTranslation.translateLyricsToBilingualLrc(raw, tCfg).getOrNull()
+                    if (tr != null && !tr.alreadyChinese) {
+                        finalLrc = tr.bilingualLrc
+                    }
+                }
+            }
+            repository.saveManualLyrics(track.uri, finalLrc, 0L)
             if (coordinator.state.value.currentTrack?.uri == track.uri) {
                 coordinator.loadLyricsForCurrentTrack()
             }
             _messages.tryEmit(
-                if (candidate.hasSynced) "已同步匹配「${candidate.trackName}」的滚动歌词"
+                if (finalLrc != raw) "已匹配「${candidate.trackName}」并自动生成双语翻译"
+                else if (candidate.hasSynced) "已同步匹配「${candidate.trackName}」的滚动歌词"
                 else "已应用「${candidate.trackName}」纯文本歌词"
+            )
+        }
+    }
+
+    fun translateTrackLyrics(
+        track: MediaFile,
+        configOverride: TranslationConfig? = null,
+        forceReTranslate: Boolean = true
+    ) {
+        viewModelScope.launch {
+            val cfg = configOverride ?: preferences.translationConfig.first()
+            if (configOverride != null) {
+                preferences.updateTranslationConfig { configOverride }
+            }
+
+            _lyricsRecognitionState.update {
+                it.copy(
+                    isTranslating = true,
+                    errorMessage = null,
+                    statusText = "正在读取「${track.title}」歌词准备翻译…"
+                )
+            }
+
+            var rawLrc = repository.getRawLyricsForTrack(track)
+            if (rawLrc.isNullOrBlank()) {
+                _lyricsRecognitionState.update { it.copy(statusText = "当前歌曲暂无歌词，正在先自动匹配原文歌词…") }
+                val matched = lyricsRecognition.findBestAutoMatch(track)
+                if (matched != null && matched.bestLyrics.isNotBlank()) {
+                    rawLrc = matched.bestLyrics
+                }
+            }
+
+            if (rawLrc.isNullOrBlank()) {
+                _lyricsRecognitionState.update {
+                    it.copy(
+                        isTranslating = false,
+                        errorMessage = "未找到该歌曲的原文歌词，请先使用「在线词库」或「AI 听歌识词」获取原文后再翻译"
+                    )
+                }
+                return@launch
+            }
+
+            val result = lyricsTranslation.translateLyricsToBilingualLrc(
+                rawLrc = rawLrc,
+                config = cfg,
+                forceEvenIfTranslated = forceReTranslate
+            ) { progress ->
+                _lyricsRecognitionState.update { it.copy(statusText = progress) }
+            }
+
+            result.fold(
+                onSuccess = { outcome ->
+                    repository.saveManualLyrics(track.uri, outcome.bilingualLrc, 0L)
+                    if (coordinator.state.value.currentTrack?.uri == track.uri) {
+                        coordinator.loadLyricsForCurrentTrack()
+                    }
+                    refreshDownloadedOfflineLanguages()
+                    val msg = if (outcome.alreadyChinese) {
+                        "该曲目已是中文歌词，无需翻译"
+                    } else {
+                        "双语翻译完成（引擎：${outcome.engineUsedLabel}）"
+                    }
+                    _lyricsRecognitionState.update {
+                        it.copy(
+                            isTranslating = false,
+                            statusText = msg,
+                            lastRecognizedPreview = outcome.bilingualLrc.take(260)
+                        )
+                    }
+                    _messages.tryEmit(msg)
+                },
+                onFailure = { e ->
+                    _lyricsRecognitionState.update {
+                        it.copy(
+                            isTranslating = false,
+                            errorMessage = e.message ?: "歌词翻译失败，请检查离线包或 AI 接口配置"
+                        )
+                    }
+                }
             )
         }
     }
 
     fun recognizeLyricsWithCustomApi(track: MediaFile, config: LyricsApiConfig) {
         viewModelScope.launch {
-            _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                isRecognizing = true,
-                statusText = "正在准备上传音频到自定义识别接口…"
-            )
+            _lyricsRecognitionState.update {
+                it.copy(
+                    isRecognizing = true,
+                    errorMessage = null,
+                    statusText = "正在准备上传音频到自定义识别接口…"
+                )
+            }
             val result = lyricsRecognition.transcribeAudioToLrc(track, config) { progress ->
                 _lyricsRecognitionState.update { it.copy(statusText = progress) }
             }
@@ -399,16 +829,22 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     if (coordinator.state.value.currentTrack?.uri == track.uri) {
                         coordinator.loadLyricsForCurrentTrack()
                     }
-                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                        statusText = "AI 听歌识词完成并已同步！",
-                        lastRecognizedPreview = lrc.take(200)
-                    )
+                    _lyricsRecognitionState.update {
+                        it.copy(
+                            isRecognizing = false,
+                            statusText = "AI 听歌识词完成并已同步！",
+                            lastRecognizedPreview = lrc.take(200)
+                        )
+                    }
                     _messages.tryEmit("AI 听歌识词完成，已生成同步歌词")
                 },
                 onFailure = { e ->
-                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                        errorMessage = e.message ?: "API 识别失败，请检查接口地址、模型名与密钥"
-                    )
+                    _lyricsRecognitionState.update {
+                        it.copy(
+                            isRecognizing = false,
+                            errorMessage = e.message ?: "API 识别失败，请检查接口地址、模型名与密钥"
+                        )
+                    }
                 }
             )
         }
@@ -416,10 +852,13 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun extractOfflineLyrics(track: MediaFile) {
         viewModelScope.launch {
-            _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                isRecognizing = true,
-                statusText = "正在离线解析音频内嵌歌词标签…"
-            )
+            _lyricsRecognitionState.update {
+                it.copy(
+                    isRecognizing = true,
+                    errorMessage = null,
+                    statusText = "正在离线解析音频内嵌歌词标签…"
+                )
+            }
             val result = lyricsRecognition.extractOfflineLyrics(track)
             result.fold(
                 onSuccess = { raw ->
@@ -427,15 +866,18 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     if (coordinator.state.value.currentTrack?.uri == track.uri) {
                         coordinator.loadLyricsForCurrentTrack()
                     }
-                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                        statusText = "离线提取成功并已同步！"
-                    )
+                    _lyricsRecognitionState.update {
+                        it.copy(isRecognizing = false, statusText = "离线提取成功并已同步！")
+                    }
                     _messages.tryEmit("已成功提取本地内嵌歌词")
                 },
                 onFailure = { e ->
-                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
-                        errorMessage = e.message ?: "未找到内嵌歌词"
-                    )
+                    _lyricsRecognitionState.update {
+                        it.copy(
+                            isRecognizing = false,
+                            errorMessage = e.message ?: "未找到内嵌歌词"
+                        )
+                    }
                 }
             )
         }
@@ -443,6 +885,54 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setFilterShortAudio(enabled: Boolean) {
         viewModelScope.launch { preferences.setFilterShortAudio(enabled) }
+    }
+
+    // Custom Song Category Management
+    fun createCustomCategory(name: String, description: String = "", colorIndex: Int = 0) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.createCustomCategory(name, description, colorIndex)
+            _messages.tryEmit("已新建歌曲分类「${name.trim()}」")
+        }
+    }
+
+    fun updateCustomCategory(categoryId: Long, name: String, description: String, colorIndex: Int) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.updateCustomCategory(categoryId, name, description, colorIndex)
+            _messages.tryEmit("已更新分类「${name.trim()}」")
+        }
+    }
+
+    fun deleteCustomCategory(categoryId: Long) {
+        viewModelScope.launch {
+            repository.deleteCustomCategory(categoryId)
+            if (_selectedMusicGroupKey.value == "custom_$categoryId") {
+                _selectedMusicGroupKey.value = null
+            }
+            _messages.tryEmit("已删除自定义分类")
+        }
+    }
+
+    fun setSongCategories(mediaUri: String, categoryIds: Set<Long>) {
+        viewModelScope.launch {
+            repository.setSongCategories(mediaUri, categoryIds)
+            _messages.tryEmit(if (categoryIds.isEmpty()) "已移出自定义分类" else "已更新歌曲所属分类 (${categoryIds.size})")
+        }
+    }
+
+    fun addSongsToCategory(categoryId: Long, mediaUris: List<String>, categoryName: String) {
+        if (mediaUris.isEmpty()) return
+        viewModelScope.launch {
+            repository.addSongsToCategory(categoryId, mediaUris)
+            _messages.tryEmit("已将 ${mediaUris.size} 首歌曲归入「$categoryName」")
+        }
+    }
+
+    fun removeSongFromCategory(categoryId: Long, mediaUri: String) {
+        viewModelScope.launch {
+            repository.removeSongFromCategory(categoryId, mediaUri)
+        }
     }
 
     // Scanning Actions
@@ -468,6 +958,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     "已扫描 ${result.audioItems.size} 首音乐（${losslessCount} 首无损）、${result.videoItems.size} 个视频"
                 )
             }
+            val tCfg = preferences.translationConfig.first()
+            if (tCfg.autoRecognizeAllAudio && result.audioItems.isNotEmpty()) {
+                val refreshed = repository.allAudio.first()
+                startAutoRecognizeAllAudio(refreshed, forceRetry = false)
+            }
         }
     }
 
@@ -490,6 +985,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             _messages.tryEmit(
                 "目录新增 ${result.audioItems.size} 首音乐、${result.videoItems.size} 个视频、匹配 ${result.lrcMatchedCount} 份歌词"
             )
+            val tCfg = preferences.translationConfig.first()
+            if (tCfg.autoRecognizeAllAudio && result.audioItems.isNotEmpty()) {
+                val refreshed = repository.allAudio.first()
+                startAutoRecognizeAllAudio(refreshed, forceRetry = false)
+            }
         }
     }
 
@@ -507,6 +1007,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 lrcCount = 0
             )
             _messages.tryEmit("已导入 ${result.audioItems.size} 首音乐与 ${result.videoItems.size} 个视频")
+            val tCfg = preferences.translationConfig.first()
+            if (tCfg.autoRecognizeAllAudio && result.audioItems.isNotEmpty()) {
+                val refreshed = repository.allAudio.first()
+                startAutoRecognizeAllAudio(refreshed, forceRetry = false)
+            }
         }
     }
 

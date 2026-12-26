@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -101,11 +103,13 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.CoverArtStyle
 import com.example.model.MediaFile
+import com.example.model.PlayerBgStyle
 import com.example.model.RepeatMode
 import com.example.model.UiCustomizationConfig
 import com.example.model.formatDuration
 import com.example.player.AudioPlaybackUiState
 import com.example.ui.theme.TechMonoFontFamily
+import com.example.ui.theme.fontFamilyFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -130,6 +134,8 @@ fun ImmersiveMusicPlayerScreen(
     onOpenSleepTimerSheet: () -> Unit,
     onOpenFloatingLyricsSheet: () -> Unit,
     onOpenLyricsRecognition: (MediaFile) -> Unit,
+    onQuickTranslateLyrics: (MediaFile) -> Unit,
+    onAssignCustomCategory: (MediaFile) -> Unit,
     onOpenAppearanceSettings: () -> Unit,
     onImportLrcFile: () -> Unit,
     onSaveManualLyrics: (String) -> Unit,
@@ -147,14 +153,15 @@ fun ImmersiveMusicPlayerScreen(
 
     // Continuous 120Hz GPU-accelerated vinyl rotation preserving angle across pause/resume
     var vinylRotationDeg by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(playbackState.isPlaying, customization.coverArtStyle) {
+    val spinSpeedMultiplier = customization.vinylSpinSpeed.coerceIn(0.4f, 2.5f)
+    LaunchedEffect(playbackState.isPlaying, customization.coverArtStyle, spinSpeedMultiplier) {
         if (playbackState.isPlaying && customization.coverArtStyle == CoverArtStyle.VINYL_DISC) {
             var lastFrameNs = 0L
             while (isActive) {
                 withFrameNanos { frameTimeNs ->
                     if (lastFrameNs != 0L) {
                         val deltaSec = (frameTimeNs - lastFrameNs) / 1_000_000_000f
-                        vinylRotationDeg = (vinylRotationDeg + deltaSec * 18f) % 360f
+                        vinylRotationDeg = (vinylRotationDeg + deltaSec * 18f * spinSpeedMultiplier) % 360f
                     }
                     lastFrameNs = frameTimeNs
                 }
@@ -207,19 +214,36 @@ fun ImmersiveMusicPlayerScreen(
     }
 
     val glowAlpha = customization.ambientGlowIntensity.coerceIn(0.2f, 1.0f)
+    val accentPrimary = MaterialTheme.colorScheme.primary
+    val lyricsFontFamily = remember(customization.lyricsFont) {
+        fontFamilyFor(customization.lyricsFont)
+    }
+
+    val backgroundBrush = when (customization.playerBgStyle) {
+        PlayerBgStyle.AMBIENT_GRADIENT -> Brush.verticalGradient(
+            colors = listOf(
+                animatedAmbient.copy(alpha = glowAlpha),
+                Color(0xFF0E1422),
+                Color(0xFF070A12)
+            )
+        )
+        PlayerBgStyle.MESH_AURORA -> Brush.linearGradient(
+            colors = listOf(
+                animatedAmbient.copy(alpha = glowAlpha),
+                accentPrimary.copy(alpha = (glowAlpha * 0.46f).coerceIn(0.12f, 0.52f)),
+                Color(0xFF10182C),
+                Color(0xFF060913)
+            )
+        )
+        PlayerBgStyle.PURE_MINIMAL -> Brush.verticalGradient(
+            colors = listOf(Color(0xFF070910), Color(0xFF05070C))
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        animatedAmbient.copy(alpha = glowAlpha),
-                        Color(0xFF0E1422),
-                        Color(0xFF070A12)
-                    )
-                )
-            )
+            .background(backgroundBrush)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -320,6 +344,7 @@ fun ImmersiveMusicPlayerScreen(
                             customization = customization,
                             onSeekTo = onSeekTo,
                             onOpenRecognize = { track?.let(onOpenLyricsRecognition) },
+                            onQuickTranslate = { track?.let(onQuickTranslateLyrics) },
                             onImportLrc = onImportLrcFile,
                             onOpenEditor = { showLyricsEditor = true },
                             onAdjustOffset = onAdjustLyricsOffset,
@@ -404,19 +429,26 @@ fun ImmersiveMusicPlayerScreen(
                                     if (currentLine.isNotBlank()) {
                                         Text(
                                             text = currentLine,
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = lyricsFontFamily
+                                            ),
                                             color = Color.White,
                                             textAlign = TextAlign.Center,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        val sub = playbackState.currentLyricTranslation
+                                        val sub = (if (customization.showLyricsTranslation) playbackState.currentLyricTranslation else null)
                                             ?: playbackState.lyrics.lines.getOrNull(playbackState.activeLyricIndex + 1)?.text
                                         if (!sub.isNullOrBlank()) {
                                             Text(
                                                 text = sub,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color.White.copy(alpha = 0.65f),
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = lyricsFontFamily),
+                                                color = if (customization.showLyricsTranslation && !playbackState.currentLyricTranslation.isNullOrBlank()) {
+                                                    Color(0xFFFFDF94).copy(alpha = 0.88f)
+                                                } else {
+                                                    Color.White.copy(alpha = 0.65f)
+                                                },
                                                 textAlign = TextAlign.Center,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -424,7 +456,7 @@ fun ImmersiveMusicPlayerScreen(
                                         }
                                     } else {
                                         Text(
-                                            text = "点击展开全屏歌词 · 可使用下方「识词」自动识别同步",
+                                            text = "点击展开全屏歌词 · 支持全库自动识词与外语离线/AI 双语翻译",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color.White.copy(alpha = 0.72f),
                                             textAlign = TextAlign.Center
@@ -439,7 +471,7 @@ fun ImmersiveMusicPlayerScreen(
 
             Spacer(Modifier.height(8.dp))
 
-            // Track Info & Favorite Row
+            // Track Info & Category / Lyrics / Favorite Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -458,6 +490,16 @@ fun ImmersiveMusicPlayerScreen(
                         color = Color.White.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = { track?.let(onAssignCustomCategory) },
+                    modifier = Modifier.testTag("player_assign_category_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.Category,
+                        contentDescription = "设置歌曲自定义分类",
+                        tint = Color.White.copy(alpha = 0.85f)
                     )
                 }
                 IconButton(
@@ -617,7 +659,7 @@ fun ImmersiveMusicPlayerScreen(
                 PlayerActionTile(
                     icon = Icons.Rounded.AutoAwesome,
                     title = "识词",
-                    caption = "在线/API",
+                    caption = "自动/译词",
                     highlighted = false,
                     onClick = { track?.let(onOpenLyricsRecognition) },
                     modifier = Modifier
@@ -870,6 +912,7 @@ private fun FullLyricsStage(
     customization: UiCustomizationConfig,
     onSeekTo: (Long) -> Unit,
     onOpenRecognize: () -> Unit,
+    onQuickTranslate: () -> Unit,
     onImportLrc: () -> Unit,
     onOpenEditor: () -> Unit,
     onAdjustOffset: (Long) -> Unit,
@@ -880,6 +923,9 @@ private fun FullLyricsStage(
     val listState = rememberLazyListState()
     val textAlign = if (customization.lyricsCenterAlign) TextAlign.Center else TextAlign.Start
     val hAlign = if (customization.lyricsCenterAlign) Alignment.CenterHorizontally else Alignment.Start
+    val lyricsFontFamily = remember(customization.lyricsFont) {
+        fontFamilyFor(customization.lyricsFont)
+    }
 
     LaunchedEffect(activeIdx, lines.size) {
         if (activeIdx in lines.indices) {
@@ -917,7 +963,7 @@ private fun FullLyricsStage(
                         color = Color.White
                     )
                     Text(
-                        text = "支持免费在线词库精准匹配、自接 AI 语音 API 听歌识词，或导入本地 .lrc 文件",
+                        text = "支持全库自动识别、外语歌词本机离线 / DeepSeek 等多模型翻译，或导入本地 .lrc 文件",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.72f),
                         textAlign = TextAlign.Center
@@ -925,13 +971,13 @@ private fun FullLyricsStage(
                     Button(
                         onClick = onOpenRecognize,
                         modifier = Modifier
-                            .fillMaxWidth(0.85f)
+                            .fillMaxWidth(0.88f)
                             .height(48.dp)
                             .testTag("lyrics_empty_recognize_button")
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("智能识别歌词 (在线 / AI API)")
+                        Text("智能识词与外语双语翻译")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FilledTonalButton(
@@ -981,16 +1027,18 @@ private fun FullLyricsStage(
                     ) {
                         Text(
                             text = line.text,
+                            fontFamily = lyricsFontFamily,
                             fontSize = if (isActive) activeSp.sp else (activeSp - 4.5f).coerceAtLeast(13f).sp,
                             lineHeight = if (isActive) (activeSp + 9f).sp else (activeSp + 3f).sp,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
                             color = if (isActive) Color.White else Color.White.copy(alpha = 0.45f),
                             textAlign = textAlign
                         )
-                        if (!line.translation.isNullOrBlank()) {
+                        if (customization.showLyricsTranslation && !line.translation.isNullOrBlank()) {
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 text = line.translation,
+                                fontFamily = lyricsFontFamily,
                                 fontSize = if (isActive) 15.sp else 13.sp,
                                 color = if (isActive) Color(0xFFFFDF94) else Color.White.copy(alpha = 0.35f),
                                 textAlign = textAlign
@@ -1000,7 +1048,7 @@ private fun FullLyricsStage(
                 }
             }
 
-            // Lyrics Calibration & Recognition Bar with clear captions
+            // Lyrics Calibration, Translation & Recognition Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1008,24 +1056,32 @@ private fun FullLyricsStage(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { onAdjustOffset(-500L) }) {
-                        Text("-0.5s", color = Color.White.copy(alpha = 0.9f), fontFamily = TechMonoFontFamily)
+                        Text("-0.5s", color = Color.White.copy(alpha = 0.9f), fontFamily = TechMonoFontFamily, fontSize = 12.sp)
                     }
                     Text(
-                        text = String.format("偏移%.1fs", playbackState.lyrics.offsetMs / 1000f),
+                        text = String.format("%.1fs", playbackState.lyrics.offsetMs / 1000f),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.6f)
                     )
                     TextButton(onClick = { onAdjustOffset(500L) }) {
-                        Text("+0.5s", color = Color.White.copy(alpha = 0.9f), fontFamily = TechMonoFontFamily)
+                        Text("+0.5s", color = Color.White.copy(alpha = 0.9f), fontFamily = TechMonoFontFamily, fontSize = 12.sp)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = onQuickTranslate,
+                        modifier = Modifier.testTag("lyrics_stage_translate_button")
+                    ) {
+                        Icon(Icons.Rounded.Translate, contentDescription = null, tint = Color(0xFF7DD3FC), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("译词", color = Color(0xFFBAE6FD), fontSize = 13.sp)
+                    }
                     TextButton(onClick = onOpenRecognize) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFFFFCA61), modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("识词", color = Color(0xFFFFDF94))
+                        Spacer(Modifier.width(3.dp))
+                        Text("识词", color = Color(0xFFFFDF94), fontSize = 13.sp)
                     }
                     IconButton(onClick = onImportLrc) {
                         Icon(Icons.Rounded.FileOpen, contentDescription = "导入 LRC 文件", tint = Color.White)

@@ -7,6 +7,7 @@ enum class MediaKind {
 
 enum class MusicCategory(val label: String) {
     ALL("全部歌曲"),
+    CUSTOM("自定义分类"),
     LOSSLESS("无损音质"),
     ARTIST("歌手"),
     ALBUM("专辑"),
@@ -55,7 +56,29 @@ enum class ColorPaletteStyle(val label: String, val desc: String) {
     AMBER_VINYL("琥珀黑胶", "复古温暖的暖金与焦糖黑胶氛围"),
     ROSE_AURORA("玫瑰霞光", "柔和浪漫的霞红与暮紫渐变主题"),
     VIOLET_NEBULA("星云暮紫", "深邃梦幻的紫罗兰与青蓝光影"),
-    DYNAMIC_YOU("系统动态取色", "提取手机壁纸主题色 (Android 12+)")
+    CYBER_CYAN("赛博冰青", "冷冽澄澈的冰蓝与霓虹青光影"),
+    CRIMSON_STUDIO("绯红录音棚", "专业监听室般的深绯红与暖金"),
+    FOREST_MOSS("松林墨绿", "静谧护眼的苔藓绿与大地暖色"),
+    DYNAMIC_YOU("系统动态取色", "提取手机壁纸主题色 (Android 12+)"),
+    CUSTOM_ACCENT("自定义主题色", "自由挑选任意专属主色调")
+}
+
+enum class AppFontStyle(val label: String, val desc: String, val sample: String) {
+    NOTO_SANS_SC("思源黑体", "现代清晰、优雅均衡的中文无衬线体", "聆听无损之声 123"),
+    NOTO_SERIF_SC("思源宋体", "温润雅致的书卷宋体，阅读歌词极佳", "声入人心，影动光年"),
+    ZCOOL_XIAOWEI("站酷小薇体", "文艺纤细的中文定制衬线字体", "时光里的每一帧旋律"),
+    MA_SHAN_ZHENG("马善政楷书", "挥毫洒脱的毛笔手写风，古风歌词绝配", "清风徐来，余音绕梁"),
+    PLUS_JAKARTA("Plus Jakarta", "现代轻盈几何无衬线，数字英文精致", "Hi-Res Lossless 96kHz"),
+    OUTFIT("Outfit 轻奢", "极简圆润几何线条，时尚现代观感", "Studio Master Audio"),
+    PLAYFAIR("Playfair 古典", "高对比度杂志衬线，典雅高级质感", "Symphony & Cinema"),
+    SPACE_GROTESK("Space Grotesk", "未来科技感专业音频器材字形", "FLAC 24-bit · 120Hz"),
+    SYSTEM_DEFAULT("系统默认字体", "跟随手机当前系统全局字体设置", "跟随系统显示风格")
+}
+
+enum class PlayerBgStyle(val label: String, val desc: String) {
+    AMBIENT_GRADIENT("封面动态光晕", "实时提取专辑封面主色调渲染氛围背景"),
+    MESH_AURORA("双色极光流光", "融合封面色与主题色的层次感极光背景"),
+    PURE_MINIMAL("极简纯黑/纯色", "纯净克制、零干扰的极简沉浸背景")
 }
 
 enum class CornerStyle(val label: String, val desc: String, val cardDp: Int) {
@@ -84,13 +107,108 @@ enum class RefreshRateMode(val label: String, val desc: String) {
 data class UiCustomizationConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val colorPalette: ColorPaletteStyle = ColorPaletteStyle.SAPPHIRE,
+    val customAccentArgb: Long = 0xFF38BDF8L,
+    val appFont: AppFontStyle = AppFontStyle.NOTO_SANS_SC,
+    val lyricsFont: AppFontStyle = AppFontStyle.NOTO_SERIF_SC,
+    val fontScale: Float = 1.0f,
     val cornerStyle: CornerStyle = CornerStyle.BALANCED,
     val listDensity: ListDensity = ListDensity.STANDARD,
     val coverArtStyle: CoverArtStyle = CoverArtStyle.VINYL_DISC,
+    val playerBgStyle: PlayerBgStyle = PlayerBgStyle.AMBIENT_GRADIENT,
+    val vinylSpinSpeed: Float = 1.0f,
     val refreshRateMode: RefreshRateMode = RefreshRateMode.HIGH_120HZ,
     val ambientGlowIntensity: Float = 0.85f,
     val lyricsFontSizeSp: Float = 21f,
-    val lyricsCenterAlign: Boolean = true
+    val lyricsCenterAlign: Boolean = true,
+    val showLyricsTranslation: Boolean = true,
+    val showQualityBadges: Boolean = true,
+    val showQuickShortcutDeck: Boolean = true
+)
+
+enum class TranslationEngineMode(val label: String, val desc: String) {
+    AUTO_SMART("智能优选 (推荐)", "已填 AI 密钥优先大模型精翻，否则自动使用本机离线翻译"),
+    OFFLINE_MLKIT("本机离线翻译 (免费)", "首次按语种下载约 30MB 离线包，之后断网也能翻译"),
+    AI_API("AI 大模型 API 精翻", "调用 DeepSeek / Kimi / 通义千问等接口生成诗意双语译文")
+}
+
+enum class AiTranslationProvider(
+    val label: String,
+    val desc: String,
+    val defaultBaseUrl: String,
+    val defaultModel: String
+) {
+    DEEPSEEK(
+        "DeepSeek",
+        "性价比极高、中译极自然",
+        "https://api.deepseek.com/v1",
+        "deepseek-chat"
+    ),
+    SILICONFLOW(
+        "硅基流动",
+        "国内直连，支持 DeepSeek-V3 / Qwen",
+        "https://api.siliconflow.cn/v1",
+        "deepseek-ai/DeepSeek-V3"
+    ),
+    MOONSHOT(
+        "月之暗面 Kimi",
+        "中文语感细腻流畅",
+        "https://api.moonshot.cn/v1",
+        "moonshot-v1-8k"
+    ),
+    QWEN(
+        "通义千问",
+        "阿里云百炼兼容接口",
+        "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "qwen-plus"
+    ),
+    ZHIPU(
+        "智谱 GLM",
+        "GLM-4-Flash 极速低成本",
+        "https://open.bigmodel.cn/api/paas/v4",
+        "glm-4-flash"
+    ),
+    OPENAI(
+        "OpenAI",
+        "GPT-4o-mini 通用多语种翻译",
+        "https://api.openai.com/v1",
+        "gpt-4o-mini"
+    ),
+    CUSTOM(
+        "自定义接口",
+        "任意兼容 OpenAI /chat/completions 的 API",
+        "https://api.deepseek.com/v1",
+        "deepseek-chat"
+    )
+}
+
+data class TranslationConfig(
+    val engineMode: TranslationEngineMode = TranslationEngineMode.AUTO_SMART,
+    val autoRecognizeAllAudio: Boolean = true,
+    val autoTranslateForeignLyrics: Boolean = true,
+    val provider: AiTranslationProvider = AiTranslationProvider.DEEPSEEK,
+    val baseUrl: String = AiTranslationProvider.DEEPSEEK.defaultBaseUrl,
+    val apiKey: String = "",
+    val model: String = AiTranslationProvider.DEEPSEEK.defaultModel
+)
+
+data class AutoBatchLyricsProgress(
+    val isRunning: Boolean = false,
+    val currentTitle: String = "",
+    val processedCount: Int = 0,
+    val totalCount: Int = 0,
+    val matchedCount: Int = 0,
+    val translatedCount: Int = 0,
+    val statusNote: String = ""
+)
+
+data class CustomSongCategory(
+    val id: Long,
+    val name: String,
+    val description: String,
+    val colorIndex: Int,
+    val songCount: Int,
+    val coverUri: String?,
+    val createdAt: Long
 )
 
 data class LyricsApiConfig(
@@ -117,10 +235,12 @@ data class LyricsCandidate(
 
 data class LyricsRecognitionUiState(
     val isRecognizing: Boolean = false,
+    val isTranslating: Boolean = false,
     val statusText: String = "",
     val errorMessage: String? = null,
     val candidates: List<LyricsCandidate> = emptyList(),
-    val lastRecognizedPreview: String? = null
+    val lastRecognizedPreview: String? = null,
+    val downloadedOfflineLanguages: Set<String> = emptySet()
 )
 
 data class MediaFile(
@@ -211,7 +331,7 @@ data class FloatingLyricsConfig(
     val inAppEnabled: Boolean = false,
     val fontSizeSp: Float = 16f,
     val bgAlpha: Float = 0.72f,
-    val colorPreset: Int = 0, // 0=冰川白, 1=曜金琥珀, 2=蔚蓝光影, 3=薄荷青
+    val colorPreset: Int = 0,
     val locked: Boolean = false
 )
 

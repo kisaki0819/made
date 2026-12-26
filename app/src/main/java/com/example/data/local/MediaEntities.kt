@@ -83,6 +83,34 @@ data class PlaylistItemEntity(
     val addedAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "custom_categories")
+data class CustomCategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val description: String = "",
+    val colorIndex: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "custom_category_songs",
+    primaryKeys = ["categoryId", "mediaUri"],
+    foreignKeys = [
+        ForeignKey(
+            entity = CustomCategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["categoryId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("categoryId"), Index("mediaUri")]
+)
+data class CustomCategorySongEntity(
+    val categoryId: Long,
+    val mediaUri: String,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "track_lyrics")
 data class TrackLyricsEntity(
     @PrimaryKey val mediaUri: String,
@@ -106,5 +134,15 @@ data class PlaylistSummaryRow(
     val isBuiltInFavorite: Boolean,
     val createdAt: Long,
     val itemCount: Int,
+    val coverUri: String?
+)
+
+data class CustomCategorySummaryRow(
+    val id: Long,
+    val name: String,
+    val description: String,
+    val colorIndex: Int,
+    val createdAt: Long,
+    val songCount: Int,
     val coverUri: String?
 )

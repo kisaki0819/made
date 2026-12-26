@@ -63,10 +63,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.model.CustomSongCategory
 import com.example.model.MediaFile
 import com.example.model.RefreshRateMode
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.AppearanceCustomizationSheet
+import com.example.ui.components.AssignSongCategoriesDialog
+import com.example.ui.components.BatchAssignSongsToCategoryDialog
+import com.example.ui.components.CustomCategoryEditorDialog
 import com.example.ui.components.FloatingLyricsSettingsSheet
 import com.example.ui.components.InAppFloatingLyricsOverlay
 import com.example.ui.components.LocalScanSheet
@@ -186,7 +190,9 @@ private fun LingYingAppShell(
     val floatingConfig by viewModel.floatingConfig.collectAsStateWithLifecycle()
     val customization by viewModel.uiCustomization.collectAsStateWithLifecycle()
     val lyricsApiConfig by viewModel.lyricsApiConfig.collectAsStateWithLifecycle()
+    val translationConfig by viewModel.translationConfig.collectAsStateWithLifecycle()
     val lyricsRecognitionState by viewModel.lyricsRecognitionState.collectAsStateWithLifecycle()
+    val autoBatchProgress by viewModel.autoBatchProgress.collectAsStateWithLifecycle()
 
     val filterShortAudio by viewModel.filterShortAudio.collectAsStateWithLifecycle()
     val videoGridMode by viewModel.videoGridMode.collectAsStateWithLifecycle()
@@ -200,6 +206,10 @@ private fun LingYingAppShell(
     val musicCategory by viewModel.musicCategory.collectAsStateWithLifecycle()
     val selectedMusicGroup by viewModel.selectedMusicGroupKey.collectAsStateWithLifecycle()
     val musicSearch by viewModel.musicSearchQuery.collectAsStateWithLifecycle()
+
+    val customCategories by viewModel.customCategories.collectAsStateWithLifecycle()
+    val songCategoryIdsMap by viewModel.songCategoryIdsMap.collectAsStateWithLifecycle()
+    val savedLyricsUris by viewModel.savedLyricsUris.collectAsStateWithLifecycle()
 
     val filteredVideos by viewModel.filteredVideos.collectAsStateWithLifecycle()
     val videoGroups by viewModel.videoGroups.collectAsStateWithLifecycle()
@@ -220,8 +230,14 @@ private fun LingYingAppShell(
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showFloatingLyricsSheet by remember { mutableStateOf(false) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
+    var showGlobalAutoLyricsSheet by remember { mutableStateOf(false) }
     var recognizeLyricsTarget by remember { mutableStateOf<MediaFile?>(null) }
+    var recognizeInitialTab by remember { mutableStateOf(0) }
     var addToPlaylistTarget by remember { mutableStateOf<MediaFile?>(null) }
+    var assignCategoryTarget by remember { mutableStateOf<MediaFile?>(null) }
+    var showCreateCategoryDialog by remember { mutableStateOf(false) }
+    var editingCustomCategory by remember { mutableStateOf<CustomSongCategory?>(null) }
+    var batchAddToCategoryTarget by remember { mutableStateOf<CustomSongCategory?>(null) }
     var mediaSpecsTarget by remember { mutableStateOf<MediaFile?>(null) }
 
     fun checkMediaPermissions(): Boolean {
@@ -349,7 +365,16 @@ private fun LingYingAppShell(
             },
             onOpenLyricsRecognition = { track ->
                 viewModel.resetLyricsRecognitionState()
+                recognizeInitialTab = 1
                 recognizeLyricsTarget = track
+            },
+            onQuickTranslateLyrics = { track ->
+                viewModel.resetLyricsRecognitionState()
+                recognizeInitialTab = 0
+                recognizeLyricsTarget = track
+            },
+            onAssignCustomCategory = { track ->
+                assignCategoryTarget = track
             },
             onOpenAppearanceSettings = { showAppearanceSheet = true },
             onImportLrcFile = { importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
@@ -497,6 +522,10 @@ private fun LingYingAppShell(
                                 MusicScreen(
                                     audioList = filteredAudio,
                                     groups = musicGroups,
+                                    customCategories = customCategories,
+                                    songCategoryIdsMap = songCategoryIdsMap,
+                                    savedLyricsUris = savedLyricsUris,
+                                    autoBatchProgress = autoBatchProgress,
                                     selectedCategory = musicCategory,
                                     selectedGroupKey = selectedMusicGroup,
                                     searchQuery = musicSearch,
@@ -523,10 +552,23 @@ private fun LingYingAppShell(
                                     onPlayNext = viewModel::playNextInQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onAddToPlaylist = { addToPlaylistTarget = it },
+                                    onAssignCustomCategory = { assignCategoryTarget = it },
+                                    onCreateCustomCategoryClick = { showCreateCategoryDialog = true },
+                                    onEditCustomCategoryClick = { editingCustomCategory = it },
+                                    onDeleteCustomCategory = viewModel::deleteCustomCategory,
+                                    onBatchAddSongsToCategory = { batchAddToCategoryTarget = it },
+                                    onRemoveSongFromCategory = viewModel::removeSongFromCategory,
                                     onRecognizeLyrics = { track ->
                                         viewModel.resetLyricsRecognitionState()
+                                        recognizeInitialTab = 0
                                         recognizeLyricsTarget = track
                                     },
+                                    onOpenGlobalAutoLyricsCenter = {
+                                        viewModel.resetLyricsRecognitionState()
+                                        recognizeInitialTab = 0
+                                        showGlobalAutoLyricsSheet = true
+                                    },
+                                    onCancelAutoBatchLyrics = viewModel::cancelAutoBatchLyrics,
                                     onShowDetails = { mediaSpecsTarget = it },
                                     onOpenScanSheet = { showScanSheet = true },
                                     onOpenSleepTimer = { showSleepTimerSheet = true },
@@ -692,18 +734,88 @@ private fun LingYingAppShell(
         )
     }
 
-    recognizeLyricsTarget?.let { targetTrack ->
+    if (recognizeLyricsTarget != null || showGlobalAutoLyricsSheet) {
+        val activeTrack = recognizeLyricsTarget
         LyricsRecognitionSheet(
-            track = targetTrack,
+            track = activeTrack,
+            initialTab = recognizeInitialTab,
             recognitionState = lyricsRecognitionState,
+            autoBatchProgress = autoBatchProgress,
             apiConfig = lyricsApiConfig,
-            onAutoMatchOnline = { viewModel.autoMatchOnlineLyrics(targetTrack) },
-            onSearchOnline = { q -> viewModel.searchOnlineLyrics(q, targetTrack) },
-            onApplyCandidate = { cand -> viewModel.applyLyricsCandidate(targetTrack, cand) },
+            translationConfig = translationConfig,
+            onAutoMatchOnline = { track -> viewModel.autoMatchOnlineLyrics(track) },
+            onSearchOnline = { q, track -> viewModel.searchOnlineLyrics(q, track) },
+            onApplyCandidate = { track, cand -> viewModel.applyLyricsCandidate(track, cand) },
             onSaveApiConfig = viewModel::saveLyricsApiConfig,
-            onRecognizeWithCustomApi = { cfg -> viewModel.recognizeLyricsWithCustomApi(targetTrack, cfg) },
-            onExtractOfflineEmbedded = { viewModel.extractOfflineLyrics(targetTrack) },
-            onDismiss = { recognizeLyricsTarget = null }
+            onRecognizeWithCustomApi = { track, cfg -> viewModel.recognizeLyricsWithCustomApi(track, cfg) },
+            onExtractOfflineEmbedded = { track -> viewModel.extractOfflineLyrics(track) },
+            onUpdateTranslationConfig = viewModel::updateTranslationConfig,
+            onSaveTranslationConfig = viewModel::saveTranslationConfigWithToast,
+            onTranslateTrack = { track, cfg -> viewModel.translateTrackLyrics(track, cfg, forceReTranslate = true) },
+            onDownloadOfflinePack = viewModel::downloadOfflineLanguagePack,
+            onDeleteOfflinePack = viewModel::deleteOfflineLanguagePack,
+            onStartAutoRecognizeAll = { viewModel.triggerAutoRecognizeAllAudio(forceRetry = true) },
+            onCancelAutoRecognizeAll = viewModel::cancelAutoBatchLyrics,
+            onDismiss = {
+                recognizeLyricsTarget = null
+                showGlobalAutoLyricsSheet = false
+            }
+        )
+    }
+
+    if (showCreateCategoryDialog) {
+        CustomCategoryEditorDialog(
+            dialogTitle = "新建歌曲分类",
+            onConfirm = { name, desc, colorIdx ->
+                viewModel.createCustomCategory(name, desc, colorIdx)
+                showCreateCategoryDialog = false
+            },
+            onDismiss = { showCreateCategoryDialog = false }
+        )
+    }
+
+    editingCustomCategory?.let { category ->
+        CustomCategoryEditorDialog(
+            dialogTitle = "编辑歌曲分类",
+            initialName = category.name,
+            initialDescription = category.description,
+            initialColorIndex = category.colorIndex,
+            onConfirm = { name, desc, colorIdx ->
+                viewModel.updateCustomCategory(category.id, name, desc, colorIdx)
+                editingCustomCategory = null
+            },
+            onDismiss = { editingCustomCategory = null }
+        )
+    }
+
+    assignCategoryTarget?.let { track ->
+        AssignSongCategoriesDialog(
+            track = track,
+            categories = customCategories,
+            initialSelectedIds = songCategoryIdsMap[track.uri] ?: emptySet(),
+            onConfirm = { ids ->
+                viewModel.setSongCategories(track.uri, ids)
+            },
+            onCreateCategory = { name, desc, colorIdx ->
+                viewModel.createCustomCategory(name, desc, colorIdx)
+            },
+            onDismiss = { assignCategoryTarget = null }
+        )
+    }
+
+    batchAddToCategoryTarget?.let { category ->
+        val alreadyAssigned = remember(songCategoryIdsMap, category.id) {
+            songCategoryIdsMap.filterValues { category.id in it }.keys
+        }
+        BatchAssignSongsToCategoryDialog(
+            categoryName = category.name,
+            allAudio = allAudio,
+            alreadyAssignedUris = alreadyAssigned,
+            onConfirm = { uris ->
+                viewModel.addSongsToCategory(category.id, uris, category.name)
+                batchAddToCategoryTarget = null
+            },
+            onDismiss = { batchAddToCategoryTarget = null }
         )
     }
 

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.example.data.local.AppDatabase
+import com.example.data.local.CustomCategoryEntity
+import com.example.data.local.CustomCategorySongEntity
 import com.example.data.local.PlayHistoryEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistItemEntity
@@ -11,6 +13,7 @@ import com.example.data.local.TrackLyricsEntity
 import com.example.data.scanner.LocalMediaScanner
 import com.example.data.scanner.ScanBatchResult
 import com.example.lyrics.LrcParser
+import com.example.model.CustomSongCategory
 import com.example.model.MediaFile
 import com.example.model.MediaKind
 import com.example.model.ParsedLyrics
@@ -28,6 +31,7 @@ class MediaRepository(
 ) {
     private val mediaDao = database.scannedMediaDao()
     private val playlistDao = database.playlistDao()
+    private val customCategoryDao = database.customCategoryDao()
     private val lyricsDao = database.trackLyricsDao()
     private val historyDao = database.playHistoryDao()
 
@@ -89,6 +93,27 @@ class MediaRepository(
 
     val favoriteUris: Flow<Set<String>> = playlistDao.observeFavoriteUris().map { it.toSet() }
 
+    val savedLyricsUris: Flow<Set<String>> = lyricsDao.observeSavedLyricsUris().map { it.toSet() }
+
+    val customCategories: Flow<List<CustomSongCategory>> = customCategoryDao.observeCategories().map { rows ->
+        rows.map { row ->
+            CustomSongCategory(
+                id = row.id,
+                name = row.name,
+                description = row.description,
+                colorIndex = row.colorIndex,
+                songCount = row.songCount,
+                coverUri = row.coverUri,
+                createdAt = row.createdAt
+            )
+        }
+    }
+
+    /** Maps mediaUri -> Set of customCategoryIds assigned to that song */
+    val songCategoryIdsMap: Flow<Map<String, Set<Long>>> = customCategoryDao.observeAllCategoryLinks().map { links ->
+        links.groupBy({ it.mediaUri }, { it.categoryId }).mapValues { it.value.toSet() }
+    }
+
     fun observePlaylistItems(playlistId: Long): Flow<List<MediaFile>> = combine(
         playlistDao.observePlaylistMedia(playlistId),
         historyDao.observeHistory()
@@ -113,6 +138,50 @@ class MediaRepository(
                 )
             )
         }
+        if (customCategoryDao.countCategories() == 0) {
+            val defaults = listOf(
+                CustomCategoryEntity(name = "外语精选", description = "英/日/韩等外语佳作与双语歌词曲目", colorIndex = 0),
+                CustomCategoryEntity(name = "深夜助眠", description = "舒缓轻柔、适合睡前聆听的氛围音乐", colorIndex = 4),
+                CustomCategoryEntity(name = "通勤活力", description = "节奏明快、提神醒脑的随行歌单", colorIndex = 1),
+                CustomCategoryEntity(name = "纯音器乐", description = "影视原声、钢琴与无损发烧器乐", colorIndex = 2)
+            )
+            defaults.forEach { customCategoryDao.insertCategory(it) }
+        }
+    }
+
+    // Custom Song Category CRUD
+    suspend fun createCustomCategory(name: String, description: String = "", colorIndex: Int = 0): Long =
+        withContext(Dispatchers.IO) {
+            customCategoryDao.insertCategory(
+                CustomCategoryEntity(
+                    name = name.trim(),
+                    description = description.trim(),
+                    colorIndex = colorIndex
+                )
+            )
+        }
+
+    suspend fun updateCustomCategory(categoryId: Long, name: String, description: String, colorIndex: Int) =
+        withContext(Dispatchers.IO) {
+            customCategoryDao.updateCategory(categoryId, name.trim(), description.trim(), colorIndex)
+        }
+
+    suspend fun deleteCustomCategory(categoryId: Long) = withContext(Dispatchers.IO) {
+        customCategoryDao.deleteCategory(categoryId)
+    }
+
+    suspend fun setSongCategories(mediaUri: String, categoryIds: Set<Long>) = withContext(Dispatchers.IO) {
+        customCategoryDao.replaceSongCategories(mediaUri, categoryIds)
+    }
+
+    suspend fun addSongsToCategory(categoryId: Long, mediaUris: List<String>) = withContext(Dispatchers.IO) {
+        mediaUris.forEach { uri ->
+            customCategoryDao.insertSongLink(CustomCategorySongEntity(categoryId = categoryId, mediaUri = uri))
+        }
+    }
+
+    suspend fun removeSongFromCategory(categoryId: Long, mediaUri: String) = withContext(Dispatchers.IO) {
+        customCategoryDao.removeSongLink(categoryId, mediaUri)
     }
 
     suspend fun scanDeviceMediaStore(
@@ -242,14 +311,32 @@ class MediaRepository(
     }
 
     // Lyrics Loading & Persistence
+    suspend fun getSavedLyricsUris(): Set<String> = withContext(Dispatchers.IO) {
+        lyricsDao.getSavedLyricsUris().toSet()
+    }
+
+    suspend fun getRawLyricsForTrack(mediaFile: MediaFile): String? = withContext(Dispatchers.IO) {
+        val saved = lyricsDao.getLyrics(mediaFile.uri)
+        if (saved != null && saved.lrcContent.isNotBlank()) return@withContext saved.lrcContent
+
+        val lrcUri = mediaFile.lrcUri
+        if (!lrcUri.isNullOrBlank()) {
+            val raw = LrcParser.readLrcFromUri(context, lrcUri)
+            if (!raw.isNullOrBlank()) return@withContext raw
+        }
+
+        val embedded = LrcParser.extractEmbeddedLyrics(context, mediaFile.uri)
+        if (!embedded.isNullOrBlank()) return@withContext embedded
+
+        null
+    }
+
     suspend fun loadLyricsForTrack(mediaFile: MediaFile): ParsedLyrics = withContext(Dispatchers.IO) {
-        // 1. User saved / cached lyrics in Room
         val saved = lyricsDao.getLyrics(mediaFile.uri)
         if (saved != null && saved.lrcContent.isNotBlank()) {
             return@withContext LrcParser.parse(saved.lrcContent, saved.offsetMs)
         }
 
-        // 2. Sibling .lrc file discovered during MediaStore/SAF scan
         val lrcUri = mediaFile.lrcUri
         if (!lrcUri.isNullOrBlank()) {
             val raw = LrcParser.readLrcFromUri(context, lrcUri)
@@ -258,7 +345,6 @@ class MediaRepository(
             }
         }
 
-        // 3. Embedded lyrics inside FLAC Vorbis comments or MP3 ID3v2 USLT
         val embedded = LrcParser.extractEmbeddedLyrics(context, mediaFile.uri)
         if (!embedded.isNullOrBlank()) {
             return@withContext LrcParser.parse(embedded, 0L)

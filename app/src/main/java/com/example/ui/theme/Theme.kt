@@ -11,7 +11,10 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.model.ColorPaletteStyle
@@ -19,7 +22,11 @@ import com.example.model.CornerStyle
 import com.example.model.ThemeMode
 import com.example.model.UiCustomizationConfig
 
-private fun buildDarkScheme(palette: ColorPaletteStyle, amoled: Boolean): ColorScheme {
+private fun buildDarkScheme(
+    palette: ColorPaletteStyle,
+    customAccentArgb: Long,
+    amoled: Boolean
+): ColorScheme {
     val bg = if (amoled) Color(0xFF000000) else ObsidianBg
     val surfLow = if (amoled) Color(0xFF0A0A0D) else ObsidianSurfaceContainerLow
     val surf = if (amoled) Color(0xFF111217) else ObsidianSurfaceContainer
@@ -43,6 +50,26 @@ private fun buildDarkScheme(palette: ColorPaletteStyle, amoled: Boolean): ColorS
             Color(0xFFC3A6FF), Color(0xFF2E1065), Color(0xFF47218C), Color(0xFFE9DDFF),
             Color(0xFF5EEAD4), Color(0xFFFFCA61)
         )
+        ColorPaletteStyle.CYBER_CYAN -> PaletteTuple(
+            Color(0xFF38BDF8), Color(0xFF00344A), Color(0xFF084C68), Color(0xFFBAE6FD),
+            Color(0xFF818CF8), Color(0xFFFDE047)
+        )
+        ColorPaletteStyle.CRIMSON_STUDIO -> PaletteTuple(
+            Color(0xFFFB7185), Color(0xFF4C0519), Color(0xFF7F1D1D), Color(0xFFFFE4E6),
+            Color(0xFFFBBF24), Color(0xFF38BDF8)
+        )
+        ColorPaletteStyle.FOREST_MOSS -> PaletteTuple(
+            Color(0xFF86EFAC), Color(0xFF052E16), Color(0xFF14532D), Color(0xFFDCFCE7),
+            Color(0xFFFCD34D), Color(0xFF7DD3FC)
+        )
+        ColorPaletteStyle.CUSTOM_ACCENT -> {
+            val accent = Color(customAccentArgb)
+            val bright = lerp(accent, Color.White, 0.22f)
+            val onPri = if (bright.luminance() > 0.45f) Color(0xFF0B1020) else Color.White
+            val container = lerp(accent, Color(0xFF0A0D14), 0.62f)
+            val onContainer = lerp(accent, Color.White, 0.72f)
+            PaletteTuple(bright, onPri, container, onContainer, AcousticTealDark, HiResGoldDark)
+        }
         else -> PaletteTuple(
             SapphirePrimaryDark, SapphireOnPrimaryDark, SapphirePrimaryContainerDark, SapphireOnPrimaryContainerDark,
             AcousticTealDark, HiResGoldDark
@@ -78,7 +105,10 @@ private fun buildDarkScheme(palette: ColorPaletteStyle, amoled: Boolean): ColorS
     )
 }
 
-private fun buildLightScheme(palette: ColorPaletteStyle): ColorScheme {
+private fun buildLightScheme(
+    palette: ColorPaletteStyle,
+    customAccentArgb: Long
+): ColorScheme {
     val (primary, onPrimary, primaryContainer, onPrimaryContainer, secondary, tertiary) = when (palette) {
         ColorPaletteStyle.EMERALD -> PaletteTuple(
             Color(0xFF006B5E), Color.White, Color(0xFFA6F2E4), Color(0xFF00201C),
@@ -96,6 +126,25 @@ private fun buildLightScheme(palette: ColorPaletteStyle): ColorScheme {
             Color(0xFF673AB7), Color.White, Color(0xFFEADDFF), Color(0xFF21005D),
             Color(0xFF006B5E), Color(0xFF9A5B00)
         )
+        ColorPaletteStyle.CYBER_CYAN -> PaletteTuple(
+            Color(0xFF0284C7), Color.White, Color(0xFFE0F2FE), Color(0xFF0C4A6E),
+            Color(0xFF4F46E5), Color(0xFFB45309)
+        )
+        ColorPaletteStyle.CRIMSON_STUDIO -> PaletteTuple(
+            Color(0xFFBE123C), Color.White, Color(0xFFFFE4E6), Color(0xFF4C0519),
+            Color(0xFFB45309), Color(0xFF0369A1)
+        )
+        ColorPaletteStyle.FOREST_MOSS -> PaletteTuple(
+            Color(0xFF15803D), Color.White, Color(0xFFDCFCE7), Color(0xFF052E16),
+            Color(0xFFA16207), Color(0xFF0369A1)
+        )
+        ColorPaletteStyle.CUSTOM_ACCENT -> {
+            val accent = Color(customAccentArgb)
+            val rich = lerp(accent, Color(0xFF111827), 0.25f)
+            val container = lerp(accent, Color.White, 0.78f)
+            val onContainer = lerp(accent, Color(0xFF090D16), 0.72f)
+            PaletteTuple(rich, Color.White, container, onContainer, AcousticTealLight, HiResGoldLight)
+        }
         else -> PaletteTuple(
             SapphirePrimaryLight, SapphireOnPrimaryLight, SapphirePrimaryContainerLight, SapphireOnPrimaryContainerLight,
             AcousticTealLight, HiResGoldLight
@@ -191,13 +240,17 @@ fun LingYingTheme(
                 )
             } else base
         }
-        isDark -> buildDarkScheme(customization.colorPalette, isAmoled)
-        else -> buildLightScheme(customization.colorPalette)
+        isDark -> buildDarkScheme(customization.colorPalette, customization.customAccentArgb, isAmoled)
+        else -> buildLightScheme(customization.colorPalette, customization.customAccentArgb)
+    }
+
+    val typography = remember(customization.appFont, customization.fontScale) {
+        buildAppTypography(customization.appFont, customization.fontScale)
     }
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
+        typography = typography,
         shapes = shapesFor(customization.cornerStyle),
         content = content
     )

@@ -108,12 +108,79 @@ interface PlaylistDao {
 }
 
 @Dao
+interface CustomCategoryDao {
+    @Query(
+        """
+        SELECT c.id, c.name, c.description, c.colorIndex, c.createdAt,
+               COUNT(cs.mediaUri) AS songCount,
+               (SELECT sm.albumArtUri FROM custom_category_songs cs2
+                INNER JOIN scanned_media sm ON sm.uri = cs2.mediaUri
+                WHERE cs2.categoryId = c.id AND sm.albumArtUri IS NOT NULL
+                ORDER BY cs2.addedAt DESC LIMIT 1) AS coverUri
+        FROM custom_categories c
+        LEFT JOIN custom_category_songs cs ON c.id = cs.categoryId
+        GROUP BY c.id
+        ORDER BY c.createdAt ASC
+        """
+    )
+    fun observeCategories(): Flow<List<CustomCategorySummaryRow>>
+
+    @Query("SELECT COUNT(*) FROM custom_categories")
+    suspend fun countCategories(): Int
+
+    @Query("SELECT * FROM custom_category_songs")
+    fun observeAllCategoryLinks(): Flow<List<CustomCategorySongEntity>>
+
+    @Query(
+        """
+        SELECT sm.* FROM scanned_media sm
+        INNER JOIN custom_category_songs cs ON sm.uri = cs.mediaUri
+        WHERE cs.categoryId = :categoryId
+        ORDER BY cs.addedAt DESC
+        """
+    )
+    fun observeCategorySongs(categoryId: Long): Flow<List<ScannedMediaEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCategory(category: CustomCategoryEntity): Long
+
+    @Query("UPDATE custom_categories SET name = :name, description = :description, colorIndex = :colorIndex WHERE id = :categoryId")
+    suspend fun updateCategory(categoryId: Long, name: String, description: String, colorIndex: Int)
+
+    @Query("DELETE FROM custom_categories WHERE id = :categoryId")
+    suspend fun deleteCategory(categoryId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSongLink(link: CustomCategorySongEntity)
+
+    @Query("DELETE FROM custom_category_songs WHERE categoryId = :categoryId AND mediaUri = :mediaUri")
+    suspend fun removeSongLink(categoryId: Long, mediaUri: String)
+
+    @Query("DELETE FROM custom_category_songs WHERE mediaUri = :mediaUri")
+    suspend fun clearSongLinks(mediaUri: String)
+
+    @Transaction
+    suspend fun replaceSongCategories(mediaUri: String, categoryIds: Set<Long>) {
+        clearSongLinks(mediaUri)
+        categoryIds.forEach { catId ->
+            insertSongLink(CustomCategorySongEntity(categoryId = catId, mediaUri = mediaUri))
+        }
+    }
+}
+
+@Dao
 interface TrackLyricsDao {
     @Query("SELECT * FROM track_lyrics WHERE mediaUri = :mediaUri LIMIT 1")
     fun observeLyrics(mediaUri: String): Flow<TrackLyricsEntity?>
 
     @Query("SELECT * FROM track_lyrics WHERE mediaUri = :mediaUri LIMIT 1")
     suspend fun getLyrics(mediaUri: String): TrackLyricsEntity?
+
+    @Query("SELECT mediaUri FROM track_lyrics WHERE LENGTH(TRIM(lrcContent)) > 0")
+    fun observeSavedLyricsUris(): Flow<List<String>>
+
+    @Query("SELECT mediaUri FROM track_lyrics WHERE LENGTH(TRIM(lrcContent)) > 0")
+    suspend fun getSavedLyricsUris(): List<String>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveLyrics(entity: TrackLyricsEntity)
