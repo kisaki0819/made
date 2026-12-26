@@ -18,6 +18,7 @@ import com.example.model.CoverArtStyle
 import com.example.model.FloatingLyricsConfig
 import com.example.model.ListDensity
 import com.example.model.LyricsApiConfig
+import com.example.model.OfflineModelMirror
 import com.example.model.PlayerBgStyle
 import com.example.model.RefreshRateMode
 import com.example.model.SortOrder
@@ -72,6 +73,7 @@ class UserPreferencesRepository(private val context: Context) {
         val TRANSLATION_ENGINE_MODE = stringPreferencesKey("translation_engine_mode")
         val AUTO_RECOGNIZE_ALL_AUDIO = booleanPreferencesKey("auto_recognize_all_audio")
         val AUTO_TRANSLATE_FOREIGN_LYRICS = booleanPreferencesKey("auto_translate_foreign_lyrics")
+        val OFFLINE_MODEL_MIRROR = stringPreferencesKey("offline_model_mirror")
         val TRANSLATION_PROVIDER = stringPreferencesKey("translation_provider")
         val TRANSLATION_BASE_URL = stringPreferencesKey("translation_base_url")
         val TRANSLATION_API_KEY = stringPreferencesKey("translation_api_key")
@@ -118,6 +120,7 @@ class UserPreferencesRepository(private val context: Context) {
             engineMode = parseEnum(prefs[Keys.TRANSLATION_ENGINE_MODE], TranslationEngineMode.AUTO_SMART),
             autoRecognizeAllAudio = prefs[Keys.AUTO_RECOGNIZE_ALL_AUDIO] ?: true,
             autoTranslateForeignLyrics = prefs[Keys.AUTO_TRANSLATE_FOREIGN_LYRICS] ?: true,
+            offlineModelMirror = parseEnum(prefs[Keys.OFFLINE_MODEL_MIRROR], OfflineModelMirror.MODELSCOPE),
             provider = provider,
             baseUrl = prefs[Keys.TRANSLATION_BASE_URL] ?: provider.defaultBaseUrl,
             apiKey = prefs[Keys.TRANSLATION_API_KEY] ?: "",
@@ -197,6 +200,7 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.TRANSLATION_ENGINE_MODE] = next.engineMode.name
             prefs[Keys.AUTO_RECOGNIZE_ALL_AUDIO] = next.autoRecognizeAllAudio
             prefs[Keys.AUTO_TRANSLATE_FOREIGN_LYRICS] = next.autoTranslateForeignLyrics
+            prefs[Keys.OFFLINE_MODEL_MIRROR] = next.offlineModelMirror.name
             prefs[Keys.TRANSLATION_PROVIDER] = next.provider.name
             prefs[Keys.TRANSLATION_BASE_URL] = next.baseUrl.trim()
             prefs[Keys.TRANSLATION_API_KEY] = next.apiKey.trim()

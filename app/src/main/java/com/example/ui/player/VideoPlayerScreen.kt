@@ -108,6 +108,7 @@ import com.example.model.TrackOption
 import com.example.model.VideoResizeMode
 import com.example.model.formatDuration
 import com.example.ui.components.MediaSpecsDialog
+import com.example.ui.components.Smooth120HzSlider
 import com.example.ui.components.PlaybackSpeedSheet
 import com.example.ui.theme.TechMonoFontFamily
 import kotlinx.coroutines.delay
@@ -586,23 +587,24 @@ fun VideoPlayerScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White
                         )
-                        Slider(
+                        Smooth120HzSlider(
                             value = if (isDraggingSeek) dragSeekFraction
                             else (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f),
-                            onValueChange = {
+                            valueRange = 0f..1f,
+                            onValueChangePreview = {
                                 isDraggingSeek = true
                                 dragSeekFraction = it
                                 hudInteractionTick++
                             },
-                            onValueChangeFinished = {
+                            onValueChangeFinished = { finalFrac ->
                                 isDraggingSeek = false
-                                exoPlayer.seekTo((dragSeekFraction * safeDuration).toLong())
+                                dragSeekFraction = finalFrac
+                                exoPlayer.seekTo((finalFrac * safeDuration).toLong())
                             },
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
-                            ),
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                            thumbColor = Color.White,
+                            thumbInnerDotColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("video_seek_slider")

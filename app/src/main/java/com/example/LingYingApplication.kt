@@ -8,6 +8,7 @@ import com.example.data.local.AppDatabase
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.MediaRepository
 import com.example.data.scanner.LocalMediaScanner
+import com.example.lyrics.LocalOfflineLlmManager
 import com.example.lyrics.LyricsRecognitionService
 import com.example.lyrics.LyricsTranslationService
 import com.example.player.PlaybackCoordinator
@@ -18,7 +19,11 @@ class AppContainer(application: Application) {
     val preferences: UserPreferencesRepository = UserPreferencesRepository(application)
     val repository: MediaRepository = MediaRepository(application, database, scanner)
     val lyricsRecognitionService: LyricsRecognitionService = LyricsRecognitionService(application)
-    val lyricsTranslationService: LyricsTranslationService = LyricsTranslationService()
+    val offlineLlmManager: LocalOfflineLlmManager = LocalOfflineLlmManager(application)
+    val lyricsTranslationService: LyricsTranslationService = LyricsTranslationService(
+        recognitionService = lyricsRecognitionService,
+        offlineLlmManager = offlineLlmManager
+    )
     val playbackCoordinator: PlaybackCoordinator = PlaybackCoordinator(
         context = application,
         repository = repository,

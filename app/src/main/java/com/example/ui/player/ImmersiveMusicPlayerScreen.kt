@@ -108,6 +108,8 @@ import com.example.model.RepeatMode
 import com.example.model.UiCustomizationConfig
 import com.example.model.formatDuration
 import com.example.player.AudioPlaybackUiState
+import com.example.ui.components.HighRefreshRateModalEffect
+import com.example.ui.components.Smooth120HzSlider
 import com.example.ui.theme.TechMonoFontFamily
 import com.example.ui.theme.fontFamilyFor
 import kotlinx.coroutines.Dispatchers
@@ -524,23 +526,24 @@ fun ImmersiveMusicPlayerScreen(
                 }
             }
 
-            // Progress Slider + Mono Timecodes
-            Slider(
+            // 120Hz GPU-accelerated Progress Slider + Mono Timecodes
+            Smooth120HzSlider(
                 value = if (isDraggingSlider) dragFraction
                 else (displayPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
-                onValueChange = {
+                valueRange = 0f..1f,
+                onValueChangePreview = {
                     isDraggingSlider = true
                     dragFraction = it
                 },
-                onValueChangeFinished = {
+                onValueChangeFinished = { finalFrac ->
                     isDraggingSlider = false
-                    onSeekTo((dragFraction * durationMs).toLong())
+                    dragFraction = finalFrac
+                    onSeekTo((finalFrac * durationMs).toLong())
                 },
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.22f)
-                ),
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                thumbColor = Color.White,
+                thumbInnerDotColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("player_seek_slider")
@@ -712,6 +715,7 @@ fun ImmersiveMusicPlayerScreen(
 
     if (showQueueSheet) {
         ModalBottomSheet(onDismissRequest = { showQueueSheet = false }) {
+            HighRefreshRateModalEffect()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

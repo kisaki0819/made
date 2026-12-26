@@ -191,6 +191,7 @@ private fun LingYingAppShell(
     val customization by viewModel.uiCustomization.collectAsStateWithLifecycle()
     val lyricsApiConfig by viewModel.lyricsApiConfig.collectAsStateWithLifecycle()
     val translationConfig by viewModel.translationConfig.collectAsStateWithLifecycle()
+    val offlineLlmStatus by viewModel.offlineLlmStatus.collectAsStateWithLifecycle()
     val lyricsRecognitionState by viewModel.lyricsRecognitionState.collectAsStateWithLifecycle()
     val autoBatchProgress by viewModel.autoBatchProgress.collectAsStateWithLifecycle()
 
@@ -300,6 +301,14 @@ private fun LingYingAppShell(
         if (uri != null) {
             viewModel.coordinator.importLrcForCurrentTrack(uri)
             viewModel.emitMessage("已导入同步歌词文件")
+        }
+    }
+
+    val importOfflineLlmLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importLocalOfflineLlmFile(uri)
         }
     }
 
@@ -743,6 +752,7 @@ private fun LingYingAppShell(
             autoBatchProgress = autoBatchProgress,
             apiConfig = lyricsApiConfig,
             translationConfig = translationConfig,
+            offlineLlmStatus = offlineLlmStatus,
             onAutoMatchOnline = { track -> viewModel.autoMatchOnlineLyrics(track) },
             onSearchOnline = { q, track -> viewModel.searchOnlineLyrics(q, track) },
             onApplyCandidate = { track, cand -> viewModel.applyLyricsCandidate(track, cand) },
@@ -754,6 +764,11 @@ private fun LingYingAppShell(
             onTranslateTrack = { track, cfg -> viewModel.translateTrackLyrics(track, cfg, forceReTranslate = true) },
             onDownloadOfflinePack = viewModel::downloadOfflineLanguagePack,
             onDeleteOfflinePack = viewModel::deleteOfflineLanguagePack,
+            onDownloadOfflineLlm = viewModel::downloadOfflineLlmPreset,
+            onCancelOfflineLlmDownload = viewModel::cancelOfflineLlmDownload,
+            onDeleteOfflineLlm = viewModel::deleteOfflineLlmPreset,
+            onImportLocalOfflineLlm = { importOfflineLlmLauncher.launch(arrayOf("*/*")) },
+            onDeleteCustomOfflineLlm = viewModel::deleteCustomOfflineLlm,
             onStartAutoRecognizeAll = { viewModel.triggerAutoRecognizeAllAudio(forceRetry = true) },
             onCancelAutoRecognizeAll = viewModel::cancelAutoBatchLyrics,
             onDismiss = {

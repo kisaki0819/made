@@ -47,13 +47,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,6 +89,7 @@ fun SleepTimerSheet(
     val presets = listOf(10, 15, 30, 45, 60, 90)
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        HighRefreshRateModalEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,8 +195,10 @@ fun PlaybackSpeedSheet(
     onDismiss: () -> Unit
 ) {
     val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+    var previewSpeed by remember(currentSpeed) { mutableFloatStateOf(currentSpeed.coerceIn(0.5f, 2.5f)) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        HighRefreshRateModalEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -222,7 +225,7 @@ fun PlaybackSpeedSheet(
                     )
                 }
                 Text(
-                    text = String.format("%.2fx", currentSpeed),
+                    text = String.format("%.2fx", previewSpeed),
                     style = MaterialTheme.typography.titleMedium.copy(fontFamily = TechMonoFontFamily),
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -234,8 +237,11 @@ fun PlaybackSpeedSheet(
             ) {
                 presets.forEach { spd ->
                     FilterChip(
-                        selected = kotlin.math.abs(currentSpeed - spd) < 0.03f,
-                        onClick = { onSelectSpeed(spd) },
+                        selected = kotlin.math.abs(previewSpeed - spd) < 0.03f,
+                        onClick = {
+                            previewSpeed = spd
+                            onSelectSpeed(spd)
+                        },
                         label = { Text("${spd}x") },
                         modifier = Modifier.testTag("speed_chip_${spd}")
                     )
@@ -244,17 +250,21 @@ fun PlaybackSpeedSheet(
 
             Column {
                 Text(
-                    text = "精细微调 (0.5x ~ 2.5x)",
+                    text = "120Hz 精细微调 (0.5x ~ 2.5x)",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Slider(
+                Smooth120HzSlider(
                     value = currentSpeed.coerceIn(0.5f, 2.5f),
-                    onValueChange = { raw ->
-                        val snapped = (raw * 20f).roundToInt() / 20f
-                        onSelectSpeed(snapped)
+                    valueRange = 0.5f..2.5f,
+                    onValueChangePreview = { raw ->
+                        previewSpeed = (raw * 20f).roundToInt() / 20f
                     },
-                    valueRange = 0.5f..2.5f
+                    onValueChangeFinished = { raw ->
+                        val snapped = (raw * 20f).roundToInt() / 20f
+                        previewSpeed = snapped
+                        onSelectSpeed(snapped)
+                    }
                 )
             }
         }
@@ -273,6 +283,7 @@ fun LocalScanSheet(
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        HighRefreshRateModalEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -432,6 +443,7 @@ fun FloatingLyricsSettingsSheet(
     )
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        HighRefreshRateModalEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -547,29 +559,23 @@ fun FloatingLyricsSettingsSheet(
                 )
             }
 
-            Column {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("歌词字号", style = MaterialTheme.typography.labelLarge)
-                    Text("${config.fontSizeSp.roundToInt()} sp", fontFamily = TechMonoFontFamily)
-                }
-                Slider(
-                    value = config.fontSizeSp,
-                    onValueChange = { sz -> onUpdateConfig { it.copy(fontSizeSp = sz) } },
-                    valueRange = 13f..24f
-                )
-            }
+            Smooth120HzLabeledSlider(
+                title = "歌词字号",
+                subtitle = "120Hz 平滑调节桌面悬浮歌词字体大小",
+                value = config.fontSizeSp,
+                valueRange = 13f..24f,
+                valueFormatter = { "${it.roundToInt()} sp" },
+                onCommit = { sz -> onUpdateConfig { it.copy(fontSizeSp = sz) } }
+            )
 
-            Column {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("背景不透明度", style = MaterialTheme.typography.labelLarge)
-                    Text("${(config.bgAlpha * 100).roundToInt()}%", fontFamily = TechMonoFontFamily)
-                }
-                Slider(
-                    value = config.bgAlpha,
-                    onValueChange = { alpha -> onUpdateConfig { it.copy(bgAlpha = alpha) } },
-                    valueRange = 0.2f..0.95f
-                )
-            }
+            Smooth120HzLabeledSlider(
+                title = "背景不透明度",
+                subtitle = "自由调节悬浮窗背景半透明质感",
+                value = config.bgAlpha,
+                valueRange = 0.2f..0.95f,
+                valueFormatter = { "${(it * 100).roundToInt()}%" },
+                onCommit = { alpha -> onUpdateConfig { it.copy(bgAlpha = alpha) } }
+            )
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("字体配色", style = MaterialTheme.typography.labelLarge)

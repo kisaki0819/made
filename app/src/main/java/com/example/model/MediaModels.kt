@@ -126,9 +126,77 @@ data class UiCustomizationConfig(
 )
 
 enum class TranslationEngineMode(val label: String, val desc: String) {
-    AUTO_SMART("智能优选 (推荐)", "已填 AI 密钥优先大模型精翻，否则自动使用本机离线翻译"),
-    OFFLINE_MLKIT("本机离线翻译 (免费)", "首次按语种下载约 30MB 离线包，之后断网也能翻译"),
-    AI_API("AI 大模型 API 精翻", "调用 DeepSeek / Kimi / 通义千问等接口生成诗意双语译文")
+    AUTO_SMART(
+        "全能智能优选 (推荐)",
+        "优先直搜全网官方/人工中文译文；未搜到时自动调用已下载离线大模型、AI 接口或已下载离线包"
+    ),
+    ONLINE_BILINGUAL_FIRST(
+        "全网双语译文直搜 (免费 · 最地道)",
+        "直接搜索全网双语词库中的人工精翻中文译文，零存储占用、文学性最佳"
+    ),
+    OFFLINE_LLM(
+        "端侧离线大模型 (用户自主下载)",
+        "使用您手动下载或导入的 Qwen2.5 离线大模型断网精翻，绝不自动后台下载"
+    ),
+    AI_API(
+        "云端 AI 大模型 API 精翻",
+        "调用 DeepSeek / 硅基流动 / Kimi / 通义千问等大模型接口精翻双语歌词"
+    ),
+    OFFLINE_MLKIT(
+        "轻量离线翻译包 (用户自主下载)",
+        "使用您手动下载的 30MB 语种离线包并启用多句语境合并，断网可用"
+    )
+}
+
+enum class OfflineModelMirror(val label: String, val desc: String) {
+    MODELSCOPE("国内魔搭源 (ModelScope)", "国内网络高速直连下载，推荐"),
+    HUGGINGFACE("国际源 (HuggingFace)", "海外直连 LiteRT 开源社区")
+}
+
+enum class OfflineLlmModelPreset(
+    val id: String,
+    val displayName: String,
+    val sizeLabel: String,
+    val desc: String,
+    val fileName: String,
+    val modelScopeUrl: String,
+    val huggingFaceUrl: String
+) {
+    QWEN_2_5_0_5B(
+        id = "qwen25_05b",
+        displayName = "Qwen2.5-0.5B 端侧轻享大模型",
+        sizeLabel = "约 520 MB",
+        desc = "通义千问 0.5B 量化大模型，中英日韩互译自然流畅，兼顾速度与内存占用",
+        fileName = "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        modelScopeUrl = "https://modelscope.cn/models/litert-community/Qwen2.5-0.5B-Instruct/resolve/master/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        huggingFaceUrl = "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
+    ),
+    QWEN_2_5_1_5B(
+        id = "qwen25_15b",
+        displayName = "Qwen2.5-1.5B 端侧高精大模型",
+        sizeLabel = "约 1.5 GB",
+        desc = "通义千问 1.5B 旗舰离线大模型，歌词意境与多语种理解力极佳（建议 8GB+ 内存）",
+        fileName = "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        modelScopeUrl = "https://modelscope.cn/models/litert-community/Qwen2.5-1.5B-Instruct/resolve/master/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        huggingFaceUrl = "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
+    )
+}
+
+data class OfflineLlmStatus(
+    val activeModelName: String? = null,
+    val activeModelPath: String? = null,
+    val activeModelSizeBytes: Long = 0L,
+    val installedPresetIds: Set<String> = emptySet(),
+    val customImportedName: String? = null,
+    val isDownloading: Boolean = false,
+    val downloadingPresetId: String? = null,
+    val downloadProgress: Float = 0f,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val statusMessage: String = ""
+) {
+    val hasInstalledModel: Boolean
+        get() = !activeModelPath.isNullOrBlank()
 }
 
 enum class AiTranslationProvider(
@@ -185,6 +253,7 @@ data class TranslationConfig(
     val engineMode: TranslationEngineMode = TranslationEngineMode.AUTO_SMART,
     val autoRecognizeAllAudio: Boolean = true,
     val autoTranslateForeignLyrics: Boolean = true,
+    val offlineModelMirror: OfflineModelMirror = OfflineModelMirror.MODELSCOPE,
     val provider: AiTranslationProvider = AiTranslationProvider.DEEPSEEK,
     val baseUrl: String = AiTranslationProvider.DEEPSEEK.defaultBaseUrl,
     val apiKey: String = "",
@@ -225,8 +294,12 @@ data class LyricsCandidate(
     val albumName: String,
     val durationSec: Double,
     val syncedLyrics: String?,
-    val plainLyrics: String?
+    val plainLyrics: String?,
+    val translatedLyrics: String? = null,
+    val sourceLabel: String = "LRCLIB 词库"
 ) {
+    val hasChineseTranslation: Boolean
+        get() = !translatedLyrics.isNullOrBlank()
     val bestLyrics: String
         get() = syncedLyrics?.takeIf { it.isNotBlank() } ?: plainLyrics.orEmpty()
     val hasSynced: Boolean

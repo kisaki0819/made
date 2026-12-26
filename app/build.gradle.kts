@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.lingyingplayer.qmtxvk"
     minSdk = 24
     targetSdk = 37
-    versionCode = 3
-    versionName = "3.0"
+    versionCode = 4
+    versionName = "4.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -129,6 +129,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.mlkit.language.id)
   implementation(libs.mlkit.translate)
+  implementation(libs.mediapipe.tasks.genai)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)

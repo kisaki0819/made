@@ -1,6 +1,7 @@
 package com.example.lyrics
 
 import com.example.model.LyricLine
+import com.example.model.MediaFile
 import com.example.model.ParsedLyrics
 import com.example.model.TranslationConfig
 import com.example.model.TranslationEngineMode
@@ -38,7 +39,10 @@ data class LyricsTranslationOutcome(
     val alreadyChinese: Boolean = false
 )
 
-class LyricsTranslationService {
+class LyricsTranslationService(
+    private val recognitionService: LyricsRecognitionService,
+    private val offlineLlmManager: LocalOfflineLlmManager
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -80,7 +84,6 @@ class LyricsTranslationService {
         }
         val total = cjkHan + jpKana + krHangul + latinOrOtherLetters
         if (total == 0) return true
-        // Japanese contains Kanji + Hiragana/Katakana — treat as foreign if noticeable Kana exists
         if (jpKana >= 6 && jpKana.toFloat() / total >= 0.06f) return false
         if (krHangul >= 6 && krHangul.toFloat() / total >= 0.08f) return false
         return cjkHan.toFloat() / total >= 0.35f
@@ -100,7 +103,6 @@ class LyricsTranslationService {
         if (sample.isBlank()) return@withContext "und"
         if (isPredominantlyChinese(sample)) return@withContext "zh"
 
-        // Quick script fallback for Japanese/Korean in case ML Kit returns "und"
         val hasKana = sample.any { it.code in 0x3040..0x30FF }
         val hasHangul = sample.any { it.code in 0xAC00..0xD7AF }
 
@@ -122,7 +124,7 @@ class LyricsTranslationService {
     }
 
     /**
-     * Lists currently downloaded on-device ML Kit offline translation language codes (e.g. "en", "ja", "ko", "zh").
+     * Lists currently downloaded on-device ML Kit offline translation language codes.
      */
     suspend fun getDownloadedOfflineLanguages(): Set<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -133,7 +135,7 @@ class LyricsTranslationService {
     }
 
     /**
-     * Pre-downloads an offline translation model pair (sourceLang <-> Chinese) for fully offline use.
+     * Explicitly downloads an ML Kit lightweight offline pack ONLY when requested by the user.
      */
     suspend fun downloadOfflineLanguagePack(sourceLangTag: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
@@ -164,12 +166,16 @@ class LyricsTranslationService {
     }
 
     /**
-     * Main entry point: translates a raw LRC or plain lyrics string into a bilingual LRC
-     * preserving original timestamps so LrcParser displays original + Chinese translation together.
+     * Main entry point for v4.0 translation:
+     * 1. Supports direct online human-translated bilingual lyrics search (NetEase tlyric)!
+     * 2. Supports user-downloaded on-device Qwen2.5 large offline LLM (MediaPipe tasks-genai)!
+     * 3. Supports cloud AI APIs (DeepSeek, SiliconFlow, Kimi, Qwen, GLM, OpenAI, Custom)!
+     * 4. Supports context-chunked ML Kit offline packs — strictly opt-in (NEVER silently downloads!).
      */
     suspend fun translateLyricsToBilingualLrc(
         rawLrc: String,
         config: TranslationConfig,
+        track: MediaFile? = null,
         forceEvenIfTranslated: Boolean = false,
         onProgress: (String) -> Unit = {}
     ): Result<LyricsTranslationOutcome> = withContext(Dispatchers.IO) {
@@ -178,7 +184,6 @@ class LyricsTranslationService {
             require(parsed.lines.isNotEmpty()) { "当前歌曲暂无可翻译的歌词文本" }
 
             val cleanLines = parsed.lines.map { line ->
-                // Strip any previous translation if force re-translating
                 if (forceEvenIfTranslated) line.copy(translation = null) else line
             }
 
@@ -203,23 +208,109 @@ class LyricsTranslationService {
                 )
             }
 
-            val useAiApi = when (config.engineMode) {
-                TranslationEngineMode.AI_API -> true
-                TranslationEngineMode.OFFLINE_MLKIT -> false
-                TranslationEngineMode.AUTO_SMART -> config.apiKey.isNotBlank()
+            // Step 1: Online human-translated bilingual lyrics search (when mode allows and track is known)
+            if (track != null && (config.engineMode == TranslationEngineMode.AUTO_SMART || config.engineMode == TranslationEngineMode.ONLINE_BILINGUAL_FIRST)) {
+                onProgress("正在全网双语词库直搜「${track.title}」的官方/人工中文译文…")
+                val onlineMatch = recognitionService.findOnlineBilingualTranslation(track, rawLrc)
+                if (onlineMatch != null && onlineMatch.bilingualLrc.isNotBlank()) {
+                    return@runCatching LyricsTranslationOutcome(
+                        bilingualLrc = onlineMatch.bilingualLrc,
+                        detectedLanguage = detectedLang,
+                        engineUsedLabel = onlineMatch.sourceLabel,
+                        alreadyChinese = false
+                    )
+                }
+                if (config.engineMode == TranslationEngineMode.ONLINE_BILINGUAL_FIRST) {
+                    // If user chose Online Bilingual First and no human tlyric was found, gracefully check installed offline LLM or AI API
+                    if (offlineLlmManager.hasReadyModel()) {
+                        onProgress("该曲暂未收录人工译文，自动切换至已下载的端侧离线大模型精翻…")
+                        val tr = offlineLlmManager.translateLyricsOfflineLlm(
+                            cleanLines,
+                            languageDisplayName(detectedLang),
+                            onProgress
+                        )
+                        return@runCatching LyricsTranslationOutcome(
+                            bilingualLrc = buildBilingualLrc(cleanLines, tr, parsed.isSynced),
+                            detectedLanguage = detectedLang,
+                            engineUsedLabel = offlineLlmManager.getActiveModelDisplayName(),
+                            alreadyChinese = false
+                        )
+                    } else if (config.apiKey.isNotBlank()) {
+                        onProgress("该曲暂未收录人工译文，自动切换至 ${config.provider.label} 精翻…")
+                        val tr = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
+                        return@runCatching LyricsTranslationOutcome(
+                            bilingualLrc = buildBilingualLrc(cleanLines, tr, parsed.isSynced),
+                            detectedLanguage = detectedLang,
+                            engineUsedLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})",
+                            alreadyChinese = false
+                        )
+                    } else {
+                        throw IOException("全网双语词库暂未收录该歌曲的人工中文译文；您可在下方自主下载「Qwen2.5 端侧离线大模型」或填写 DeepSeek 等 AI 接口作为兜底翻译")
+                    }
+                }
             }
 
+            // Step 2: Dispatch based on selected mode (NEVER silently downloads offline models!)
             val translations: List<String>
             val engineLabel: String
-            if (useAiApi) {
-                require(config.apiKey.isNotBlank()) {
-                    "当前选择 AI 大模型翻译，请先填写 ${config.provider.label} API Key，或切换为「本机离线翻译」"
+
+            when (config.engineMode) {
+                TranslationEngineMode.OFFLINE_LLM -> {
+                    require(offlineLlmManager.hasReadyModel()) {
+                        "尚未下载端侧离线大模型，请先在「端侧离线大模型中心」自主选择下载 Qwen2.5 或导入本地 .task 模型"
+                    }
+                    translations = offlineLlmManager.translateLyricsOfflineLlm(
+                        cleanLines,
+                        languageDisplayName(detectedLang),
+                        onProgress
+                    )
+                    engineLabel = offlineLlmManager.getActiveModelDisplayName()
                 }
-                translations = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
-                engineLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})"
-            } else {
-                translations = translateOfflineMlKit(cleanLines, detectedLang, onProgress)
-                engineLabel = "本机离线翻译 (${languageDisplayName(detectedLang)} → 中文)"
+
+                TranslationEngineMode.AI_API -> {
+                    require(config.apiKey.isNotBlank()) {
+                        "当前选择 AI 大模型 API 精翻，请先填写 ${config.provider.label} API Key"
+                    }
+                    translations = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
+                    engineLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})"
+                }
+
+                TranslationEngineMode.OFFLINE_MLKIT -> {
+                    translations = translateOfflineMlKitContextAware(cleanLines, detectedLang, onProgress)
+                    engineLabel = "语境增强离线包 (${languageDisplayName(detectedLang)} → 中文)"
+                }
+
+                TranslationEngineMode.AUTO_SMART, TranslationEngineMode.ONLINE_BILINGUAL_FIRST -> {
+                    // Cascade after online bilingual search didn't find human tlyric:
+                    // 1) User-downloaded on-device Qwen2.5 LLM -> 2) Configured Cloud AI API -> 3) User-downloaded ML Kit pack
+                    val mlSource = TranslateLanguage.fromLanguageTag(detectedLang) ?: TranslateLanguage.ENGLISH
+                    val downloadedPacks = getDownloadedOfflineLanguages()
+                    val mlPackReady = mlSource in downloadedPacks && TranslateLanguage.CHINESE in downloadedPacks
+
+                    when {
+                        offlineLlmManager.hasReadyModel() -> {
+                            translations = offlineLlmManager.translateLyricsOfflineLlm(
+                                cleanLines,
+                                languageDisplayName(detectedLang),
+                                onProgress
+                            )
+                            engineLabel = offlineLlmManager.getActiveModelDisplayName()
+                        }
+                        config.apiKey.isNotBlank() -> {
+                            translations = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
+                            engineLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})"
+                        }
+                        mlPackReady -> {
+                            translations = translateOfflineMlKitContextAware(cleanLines, detectedLang, onProgress)
+                            engineLabel = "语境增强离线包 (${languageDisplayName(detectedLang)} → 中文)"
+                        }
+                        else -> {
+                            throw IOException(
+                                "全网双语词库暂未收录该曲人工译文，且本机尚未安装离线模型。请在下方自主选择下载「Qwen2.5 端侧离线大模型」、配置 DeepSeek 接口，或下载「${languageDisplayName(detectedLang)}」离线包"
+                            )
+                        }
+                    }
+                }
             }
 
             val bilingual = buildBilingualLrc(cleanLines, translations, parsed.isSynced)
@@ -232,13 +323,24 @@ class LyricsTranslationService {
         }
     }
 
-    private suspend fun translateOfflineMlKit(
+    /**
+     * Context-enhanced ML Kit offline translation:
+     * 1. Strictly opt-in: verifies user already downloaded the pack; NEVER silently downloads.
+     * 2. Translates in 4-line context stanzas separated by newlines so sentence grammar & clauses
+     *    are preserved instead of mangling short 2-word lyric fragments.
+     */
+    private suspend fun translateOfflineMlKitContextAware(
         lines: List<LyricLine>,
         detectedLang: String,
         onProgress: (String) -> Unit
     ): List<String> {
-        val mlSource = TranslateLanguage.fromLanguageTag(detectedLang)
-            ?: TranslateLanguage.ENGLISH
+        val mlSource = TranslateLanguage.fromLanguageTag(detectedLang) ?: TranslateLanguage.ENGLISH
+        val downloaded = getDownloadedOfflineLanguages()
+        if (mlSource !in downloaded || TranslateLanguage.CHINESE !in downloaded) {
+            throw IOException(
+                "尚未下载「${languageDisplayName(detectedLang)}」离线翻译包（本机不会自动偷跑流量下载），请在下方手动点击下载对应语种包，或改用更强的 Qwen2.5 端侧大模型"
+            )
+        }
 
         val options = TranslatorOptions.Builder()
             .setSourceLanguage(mlSource)
@@ -247,21 +349,37 @@ class LyricsTranslationService {
 
         val translator = Translation.getClient(options)
         try {
-            onProgress("正在准备「${languageDisplayName(detectedLang)} → 中文」离线翻译模型（首次需下载约 30MB）…")
-            val conditions = DownloadConditions.Builder().build()
-            translator.downloadModelIfNeeded(conditions).await()
-
             val results = MutableList(lines.size) { "" }
-            lines.forEachIndexed { idx, line ->
-                if (idx % 6 == 0) {
-                    onProgress("本机离线翻译中 (${idx + 1}/${lines.size})…")
+            val stanzaSize = 4
+            val chunks = lines.indices.chunked(stanzaSize)
+
+            chunks.forEachIndexed { chunkIdx, indices ->
+                onProgress("语境增强离线翻译中 (${chunkIdx + 1}/${chunks.size})…")
+                val nonEmptyIndices = indices.filter { idx ->
+                    val t = lines[idx].text.trim()
+                    t.isNotBlank() && !isPredominantlyChinese(t)
                 }
-                val text = line.text.trim()
-                if (text.isBlank() || isPredominantlyChinese(text)) {
-                    results[idx] = ""
+                if (nonEmptyIndices.isEmpty()) return@forEachIndexed
+
+                // Group lines into a coherent stanza with newline markers so ML Kit preserves cross-line context
+                val combined = nonEmptyIndices.joinToString("\n") { lines[it].text.trim() }
+                val translatedBlock = runCatching { translator.translate(combined).await().trim() }.getOrDefault("")
+                val splitLines = translatedBlock.lines().map { it.trim() }.filter { it.isNotBlank() }
+
+                if (splitLines.size == nonEmptyIndices.size) {
+                    nonEmptyIndices.forEachIndexed { localIdx, globalIdx ->
+                        val tr = splitLines[localIdx]
+                        if (!tr.equals(lines[globalIdx].text.trim(), ignoreCase = true)) {
+                            results[globalIdx] = tr
+                        }
+                    }
                 } else {
-                    val translated = runCatching { translator.translate(text).await().trim() }.getOrDefault("")
-                    results[idx] = if (translated.equals(text, ignoreCase = true)) "" else translated
+                    // Fallback line-by-line only when newline count diverged
+                    nonEmptyIndices.forEach { globalIdx ->
+                        val orig = lines[globalIdx].text.trim()
+                        val tr = runCatching { translator.translate(orig).await().trim() }.getOrDefault("")
+                        results[globalIdx] = if (tr.equals(orig, ignoreCase = true)) "" else tr
+                    }
                 }
             }
             return results
@@ -288,7 +406,6 @@ class LyricsTranslationService {
         val modelName = config.model.trim().ifBlank { config.provider.defaultModel }
         val results = MutableList(lines.size) { "" }
 
-        // Translate in chunks of 30 lines for fast, accurate alignment
         val chunkSize = 30
         val chunks = lines.indices.chunked(chunkSize)
         chunks.forEachIndexed { chunkIdx, indices ->
@@ -382,7 +499,6 @@ class LyricsTranslationService {
             }
         }
 
-        // Fallback if model returned plain lines without numbers
         if (map.isEmpty() && cleaned.isNotEmpty()) {
             cleaned.take(expectedCount).forEachIndexed { idx, s ->
                 map[idx + 1] = s

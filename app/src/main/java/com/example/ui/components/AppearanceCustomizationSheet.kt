@@ -43,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -109,6 +108,7 @@ fun AppearanceCustomizationSheet(
     )
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        HighRefreshRateModalEffect(enabled = config.refreshRateMode == RefreshRateMode.HIGH_120HZ)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -130,7 +130,7 @@ fun AppearanceCustomizationSheet(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.app_icon_minimal_v3_1798321217886),
+                        painter = painterResource(R.drawable.app_icon_v4_minimal_1798323462628),
                         contentDescription = "聆影应用图标",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -262,29 +262,15 @@ fun AppearanceCustomizationSheet(
                 }
             }
 
-            // Global Font Scale Slider
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("全局界面字号缩放", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "自由放大或精简全应用文字大小 (85% ~ 125%)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        "${(config.fontScale * 100).roundToInt()}%",
-                        fontFamily = TechMonoFontFamily,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = config.fontScale,
-                    onValueChange = { v -> onUpdateConfig { it.copy(fontScale = v) } },
-                    valueRange = 0.85f..1.25f
-                )
-            }
+            // Global Font Scale Slider (120Hz zero-jank)
+            Smooth120HzLabeledSlider(
+                title = "全局界面字号缩放",
+                subtitle = "120Hz 丝滑调节全应用文字大小，松手即时生效 (85% ~ 125%)",
+                value = config.fontScale,
+                valueRange = 0.85f..1.25f,
+                valueFormatter = { "${(it * 100).roundToInt()}%" },
+                onCommit = { v -> onUpdateConfig { it.copy(fontScale = v) } }
+            )
 
             HorizontalDivider()
 
@@ -478,73 +464,33 @@ fun AppearanceCustomizationSheet(
             }
 
             if (config.coverArtStyle == CoverArtStyle.VINYL_DISC) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("黑胶唱片旋转速度", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "以 120Hz GPU 帧率平滑驱动黑胶碟片转速",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            String.format("%.1fx", config.vinylSpinSpeed),
-                            fontFamily = TechMonoFontFamily,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = config.vinylSpinSpeed,
-                        onValueChange = { v -> onUpdateConfig { it.copy(vinylSpinSpeed = v) } },
-                        valueRange = 0.4f..2.0f
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("封面氛围光晕强度", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "调节沉浸播放页动态提取封面的背景光晕浓淡",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        "${(config.ambientGlowIntensity * 100).roundToInt()}%",
-                        fontFamily = TechMonoFontFamily,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = config.ambientGlowIntensity,
-                    onValueChange = { v -> onUpdateConfig { it.copy(ambientGlowIntensity = v) } },
-                    valueRange = 0.2f..1.0f
+                Smooth120HzLabeledSlider(
+                    title = "黑胶唱片旋转速度",
+                    subtitle = "以 120Hz GPU 帧率平滑驱动黑胶碟片转速",
+                    value = config.vinylSpinSpeed,
+                    valueRange = 0.4f..2.0f,
+                    valueFormatter = { String.format("%.1fx", it) },
+                    onCommit = { v -> onUpdateConfig { it.copy(vinylSpinSpeed = v) } }
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("全屏歌词高亮字号", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "调节同步歌词当前高亮句的阅读大小",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        "${config.lyricsFontSizeSp.roundToInt()} sp",
-                        fontFamily = TechMonoFontFamily,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
+            Smooth120HzLabeledSlider(
+                title = "封面氛围光晕强度",
+                subtitle = "调节沉浸播放页动态提取封面的背景光晕浓淡",
+                value = config.ambientGlowIntensity,
+                valueRange = 0.2f..1.0f,
+                valueFormatter = { "${(it * 100).roundToInt()}%" },
+                onCommit = { v -> onUpdateConfig { it.copy(ambientGlowIntensity = v) } }
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Smooth120HzLabeledSlider(
+                    title = "全屏歌词高亮字号",
+                    subtitle = "调节同步歌词当前高亮句的阅读大小",
                     value = config.lyricsFontSizeSp,
-                    onValueChange = { v -> onUpdateConfig { it.copy(lyricsFontSizeSp = v) } },
-                    valueRange = 16f..28f
+                    valueRange = 16f..28f,
+                    valueFormatter = { "${it.roundToInt()} sp" },
+                    onCommit = { v -> onUpdateConfig { it.copy(lyricsFontSizeSp = v) } }
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
