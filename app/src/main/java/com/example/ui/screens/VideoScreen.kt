@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Schedule
@@ -243,7 +244,7 @@ fun VideoScreen(
 
         if (activeGroup == null) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(VideoCategory.entries, key = { it.name }) { category ->
@@ -262,6 +263,36 @@ fun VideoScreen(
                             }
                         } else null,
                         modifier = Modifier.testTag("video_cat_${category.name.lowercase()}")
+                    )
+                }
+            }
+
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "vid_quick_scan") {
+                    FeatureShortcutPill(
+                        icon = Icons.Rounded.Radar,
+                        title = "扫描视频",
+                        caption = "索引本地4K原画",
+                        onClick = onOpenScanSheet
+                    )
+                }
+                item(key = "vid_quick_layout") {
+                    FeatureShortcutPill(
+                        icon = if (isGridMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                        title = if (isGridMode) "列表视图" else "网格视图",
+                        caption = "切换视频排版样式",
+                        onClick = onToggleGridMode
+                    )
+                }
+                item(key = "vid_quick_theme") {
+                    FeatureShortcutPill(
+                        icon = Icons.Rounded.Palette,
+                        title = "界面定制",
+                        caption = "配色·圆角·120Hz",
+                        onClick = onOpenSettings
                     )
                 }
             }
@@ -310,7 +341,11 @@ fun VideoScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    itemsIndexed(displayedVideos, key = { _, item -> item.uri }) { index, video ->
+                    itemsIndexed(
+                        items = displayedVideos,
+                        key = { _, item -> item.uri },
+                        contentType = { _, _ -> "video_grid" }
+                    ) { index, video ->
                         VideoGridCard(
                             video = video,
                             onClick = { onPlayVideo(displayedVideos, index) },
@@ -325,7 +360,11 @@ fun VideoScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    itemsIndexed(displayedVideos, key = { _, item -> item.uri }) { index, video ->
+                    itemsIndexed(
+                        items = displayedVideos,
+                        key = { _, item -> item.uri },
+                        contentType = { _, _ -> "video_list" }
+                    ) { index, video ->
                         VideoListRow(
                             video = video,
                             onClick = { onPlayVideo(displayedVideos, index) },

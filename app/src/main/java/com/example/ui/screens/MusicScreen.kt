@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
@@ -85,6 +87,7 @@ import com.example.model.MediaFile
 import com.example.model.MusicCategory
 import com.example.model.SleepTimerState
 import com.example.model.SortOrder
+import com.example.model.UiCustomizationConfig
 import com.example.model.formatDuration
 import com.example.ui.theme.TechMonoFontFamily
 import com.example.viewmodel.MediaGroup
@@ -98,6 +101,7 @@ fun MusicScreen(
     selectedGroupKey: String?,
     searchQuery: String,
     sortOrder: SortOrder,
+    customization: UiCustomizationConfig,
     currentPlayingUri: String?,
     isPlaying: Boolean,
     favoriteUris: Set<String>,
@@ -113,6 +117,7 @@ fun MusicScreen(
     onPlayNext: (MediaFile) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onAddToPlaylist: (MediaFile) -> Unit,
+    onRecognizeLyrics: (MediaFile) -> Unit,
     onShowDetails: (MediaFile) -> Unit,
     onOpenScanSheet: () -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -264,10 +269,10 @@ fun MusicScreen(
             )
         }
 
-        // Category Filter Bar (hidden when inside a specific Artist/Album/Folder drill-down)
+        // Category Filter Bar + Quick Feature Helper Deck
         if (activeGroup == null) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(MusicCategory.entries, key = { it.name }) { category ->
@@ -286,6 +291,45 @@ fun MusicScreen(
                             }
                         } else null,
                         modifier = Modifier.testTag("music_cat_${category.name.lowercase()}")
+                    )
+                }
+            }
+
+            // Feature Shortcut Deck with clear helper captions underneath each feature
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "quick_scan") {
+                    FeatureShortcutPill(
+                        icon = Icons.Rounded.Radar,
+                        title = "本地扫描",
+                        caption = "全机/自定义目录",
+                        onClick = onOpenScanSheet
+                    )
+                }
+                item(key = "quick_appearance") {
+                    FeatureShortcutPill(
+                        icon = Icons.Rounded.Palette,
+                        title = "界面定制",
+                        caption = "配色·黑胶·120Hz",
+                        onClick = onOpenSettings
+                    )
+                }
+                item(key = "quick_floating_lyrics") {
+                    FeatureShortcutPill(
+                        icon = Icons.Rounded.Subtitles,
+                        title = "桌面歌词",
+                        caption = "跨应用悬浮同步",
+                        onClick = onOpenFloatingLyrics
+                    )
+                }
+                item(key = "quick_sleep") {
+                    FeatureShortcutPill(
+                        icon = Icons.Rounded.Timer,
+                        title = "定时关闭",
+                        caption = if (sleepTimer.isActive) "计时已开启" else "到点渐弱暂停",
+                        onClick = onOpenSleepTimer
                     )
                 }
             }
@@ -383,9 +427,14 @@ fun MusicScreen(
                         }
                     }
 
-                    itemsIndexed(displayedTracks, key = { _, item -> item.uri }) { index, track ->
+                    itemsIndexed(
+                        items = displayedTracks,
+                        key = { _, item -> item.uri },
+                        contentType = { _, _ -> "audio_track" }
+                    ) { index, track ->
                         AudioTrackRow(
                             track = track,
+                            customization = customization,
                             isCurrent = track.uri == currentPlayingUri,
                             isPlaying = isPlaying && track.uri == currentPlayingUri,
                             isFavorite = track.uri in favoriteUris,
@@ -393,6 +442,7 @@ fun MusicScreen(
                             onToggleFavorite = { onToggleFavorite(track.uri) },
                             onPlayNext = { onPlayNext(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) },
+                            onRecognizeLyrics = { onRecognizeLyrics(track) },
                             onShowDetails = { onShowDetails(track) }
                         )
                     }
@@ -403,8 +453,53 @@ fun MusicScreen(
 }
 
 @Composable
+fun FeatureShortcutPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    caption: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                shape = CircleShape,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Column {
+                Text(title, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    caption,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun AudioTrackRow(
     track: MediaFile,
+    customization: UiCustomizationConfig,
     isCurrent: Boolean,
     isPlaying: Boolean,
     isFavorite: Boolean,
@@ -412,18 +507,21 @@ fun AudioTrackRow(
     onToggleFavorite: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onRecognizeLyrics: () -> Unit,
     onShowDetails: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_default_album_art_1798315194686)
     } else null
+    val thumbSize = customization.listDensity.thumbDp.dp
+    val vPad = customization.listDensity.verticalPadDp.dp
 
     Surface(
         onClick = onClick,
         color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
         else Color.Transparent,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 2.dp)
@@ -431,14 +529,14 @@ fun AudioTrackRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = vPad),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(thumbSize)
+                    .clip(RoundedCornerShape((customization.cornerStyle.cardDp / 1.5f).dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
@@ -448,7 +546,7 @@ fun AudioTrackRow(
                     placeholder = previewPainter ?: painterResource(R.drawable.img_default_album_art_1798315194686),
                     error = painterResource(R.drawable.img_default_album_art_1798315194686),
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(52.dp)
+                    modifier = Modifier.size(thumbSize)
                 )
                 if (isCurrent) {
                     Box(
@@ -538,7 +636,25 @@ fun AudioTrackRow(
                     onDismissRequest = { menuExpanded = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("下一首播放") },
+                        text = {
+                            Column {
+                                Text("智能识别歌词")
+                                Text("在线匹配 / AI 语音 API 识词", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
+                        onClick = {
+                            menuExpanded = false
+                            onRecognizeLyrics()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text("下一首播放")
+                                Text("插队到当前歌曲之后", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
                         leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
@@ -568,7 +684,12 @@ fun AudioTrackRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("音质与文件详情") },
+                        text = {
+                            Column {
+                                Text("音质与文件详情")
+                                Text("查看码率、采样率与格式", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
                         leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
                         onClick = {
                             menuExpanded = false

@@ -23,17 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Timer
@@ -74,7 +71,6 @@ import com.example.model.MediaStreamDetails
 import com.example.model.PlaylistSummary
 import com.example.model.ScanProgressState
 import com.example.model.SleepTimerState
-import com.example.model.ThemeMode
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.theme.TechMonoFontFamily
@@ -217,7 +213,14 @@ fun PlaybackSpeedSheet(
                     contentDescription = "倍速播放",
                     tint = MaterialTheme.colorScheme.primary
                 )
-                Text("倍速播放", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("倍速播放", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = "支持 0.5x ~ 2.5x 无变调流畅变速，音视频通用",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text(
                     text = String.format("%.2fx", currentSpeed),
                     style = MaterialTheme.typography.titleMedium.copy(fontFamily = TechMonoFontFamily),
@@ -334,12 +337,18 @@ fun LocalScanSheet(
                 enabled = !scanState.isScanning,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
                     .testTag("scan_device_library_button")
             ) {
                 Icon(Icons.Rounded.PhoneAndroid, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("扫描全机媒体库 (推荐)")
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Text("扫描全机媒体库 (推荐)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "一键自动发现手机内所有本地音频与原画视频",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                    )
+                }
             }
 
             FilledTonalButton(
@@ -347,12 +356,18 @@ fun LocalScanSheet(
                 enabled = !scanState.isScanning,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
                     .testTag("scan_custom_folder_button")
             ) {
                 Icon(Icons.Rounded.FolderOpen, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("选择指定文件夹深度扫描 (含 .lrc)")
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Text("选择指定文件夹深度扫描", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "同时递归检索同目录下的 .lrc 歌词与无损文件",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    )
+                }
             }
 
             OutlinedButton(
@@ -360,12 +375,18 @@ fun LocalScanSheet(
                 enabled = !scanState.isScanning,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
                     .testTag("import_files_button")
             ) {
                 Icon(Icons.Rounded.InsertDriveFile, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("手动导入本地音视频文件")
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Text("手动导入本地音视频文件", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "通过系统选择器单独导入 FLAC / MKV / MP4 等文件",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             HorizontalDivider()
@@ -579,89 +600,6 @@ fun FloatingLyricsSettingsSheet(
                     }
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ThemeSettingsSheet(
-    currentTheme: ThemeMode,
-    onSelectTheme: (ThemeMode) -> Unit,
-    onOpenFloatingLyrics: () -> Unit,
-    onOpenScan: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text("外观与播放偏好", style = MaterialTheme.typography.titleLarge)
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ThemeMode.entries.forEach { mode ->
-                    val selected = currentTheme == mode
-                    val icon = when (mode) {
-                        ThemeMode.SYSTEM -> Icons.Rounded.SettingsBrightness
-                        ThemeMode.DARK -> Icons.Rounded.DarkMode
-                        ThemeMode.LIGHT -> Icons.Rounded.LightMode
-                    }
-                    Surface(
-                        onClick = { onSelectTheme(mode) },
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = mode.label,
-                                tint = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(mode.label, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            ListItem(
-                headlineContent = { Text("桌面歌词悬浮窗") },
-                supportingContent = { Text("自定义悬浮歌词开关、配色与穿透锁定") },
-                leadingContent = { Icon(Icons.Rounded.Subtitles, contentDescription = null) },
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.medium)
-                    .clickable {
-                        onDismiss()
-                        onOpenFloatingLyrics()
-                    }
-            )
-            ListItem(
-                headlineContent = { Text("本地媒体扫描") },
-                supportingContent = { Text("重新扫描全机媒体库或指定无损目录") },
-                leadingContent = { Icon(Icons.Rounded.Radar, contentDescription = null) },
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.medium)
-                    .clickable {
-                        onDismiss()
-                        onOpenScan()
-                    }
-            )
         }
     }
 }

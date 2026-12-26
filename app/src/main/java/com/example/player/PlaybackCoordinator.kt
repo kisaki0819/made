@@ -486,8 +486,10 @@ class PlaybackCoordinator(
                     val pos = ctrl.currentPosition.coerceAtLeast(0L)
                     val dur = ctrl.duration.takeIf { it > 0L } ?: _state.value.durationMs
                     updatePositionAndLyric(pos, dur)
+                    delay(if (ctrl.isPlaying) 80L else 300L)
+                } else {
+                    delay(300L)
                 }
-                delay(180L)
             }
         }
     }

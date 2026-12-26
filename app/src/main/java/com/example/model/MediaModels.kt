@@ -42,11 +42,86 @@ enum class VideoResizeMode(val label: String) {
     FILL("拉伸铺满")
 }
 
-enum class ThemeMode(val label: String) {
-    SYSTEM("跟随系统"),
-    DARK("深邃暗黑"),
-    LIGHT("纯净浅色")
+enum class ThemeMode(val label: String, val desc: String) {
+    SYSTEM("跟随系统", "自动随手机昼夜模式切换"),
+    DARK("深邃暗黑", "低眩光深空灰蓝护眼背景"),
+    AMOLED("AMOLED 纯黑", "纯黑像素省电、高对比质感"),
+    LIGHT("纯净浅色", "通透明亮日间视觉体验")
 }
+
+enum class ColorPaletteStyle(val label: String, val desc: String) {
+    SAPPHIRE("蓝宝石声学", "沉稳现代的电光蓝与琥珀金点缀"),
+    EMERALD("翡翠青韵", "清爽通透的森系青绿声场配色"),
+    AMBER_VINYL("琥珀黑胶", "复古温暖的暖金与焦糖黑胶氛围"),
+    ROSE_AURORA("玫瑰霞光", "柔和浪漫的霞红与暮紫渐变主题"),
+    VIOLET_NEBULA("星云暮紫", "深邃梦幻的紫罗兰与青蓝光影"),
+    DYNAMIC_YOU("系统动态取色", "提取手机壁纸主题色 (Android 12+)")
+}
+
+enum class CornerStyle(val label: String, val desc: String, val cardDp: Int) {
+    ROUNDED_LARGE("灵动大圆角", "柔和圆润的卡片与按钮轮廓", 24),
+    BALANCED("经典适中", "Material 3 标准平衡圆角比例", 16),
+    SHARP_MODERN("利落微圆角", "干练精致的专业器材线条感", 8)
+}
+
+enum class ListDensity(val label: String, val desc: String, val thumbDp: Int, val verticalPadDp: Int) {
+    COMFORTABLE("舒展留白", "更大封面与宽松间距，浏览更轻松", 58, 10),
+    STANDARD("标准均衡", "兼顾信息密度与美观的默认排版", 52, 8),
+    COMPACT("紧凑高效", "同屏展示更多歌曲，快速定位长歌单", 44, 5)
+}
+
+enum class CoverArtStyle(val label: String, val desc: String) {
+    VINYL_DISC("旋转黑胶唱片", "播放时黑胶碟片以 120Hz 丝滑旋转"),
+    ROUNDED_CARD("圆角质感封面", "经典大圆角阴影卡片展示专辑图"),
+    IMMERSIVE_LARGE("全景沉浸封面", "更大画面占比呈现专辑视觉细节")
+}
+
+enum class RefreshRateMode(val label: String, val desc: String) {
+    HIGH_120HZ("120Hz 高刷优先", "锁定屏幕最高刷新率，列表滑动与动画更丝滑"),
+    AUTO_ADAPTIVE("系统智能自适应", "交由系统动态调度刷新率以平衡续航")
+}
+
+data class UiCustomizationConfig(
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val colorPalette: ColorPaletteStyle = ColorPaletteStyle.SAPPHIRE,
+    val cornerStyle: CornerStyle = CornerStyle.BALANCED,
+    val listDensity: ListDensity = ListDensity.STANDARD,
+    val coverArtStyle: CoverArtStyle = CoverArtStyle.VINYL_DISC,
+    val refreshRateMode: RefreshRateMode = RefreshRateMode.HIGH_120HZ,
+    val ambientGlowIntensity: Float = 0.85f,
+    val lyricsFontSizeSp: Float = 21f,
+    val lyricsCenterAlign: Boolean = true
+)
+
+data class LyricsApiConfig(
+    val baseUrl: String = "https://api.openai.com/v1",
+    val apiKey: String = "",
+    val model: String = "whisper-1",
+    val language: String = "zh"
+)
+
+data class LyricsCandidate(
+    val id: Long,
+    val trackName: String,
+    val artistName: String,
+    val albumName: String,
+    val durationSec: Double,
+    val syncedLyrics: String?,
+    val plainLyrics: String?
+) {
+    val bestLyrics: String
+        get() = syncedLyrics?.takeIf { it.isNotBlank() } ?: plainLyrics.orEmpty()
+    val hasSynced: Boolean
+        get() = !syncedLyrics.isNullOrBlank()
+}
+
+data class LyricsRecognitionUiState(
+    val isRecognizing: Boolean = false,
+    val statusText: String = "",
+    val errorMessage: String? = null,
+    val candidates: List<LyricsCandidate> = emptyList(),
+    val lastRecognizedPreview: String? = null
+)
 
 data class MediaFile(
     val uri: String,

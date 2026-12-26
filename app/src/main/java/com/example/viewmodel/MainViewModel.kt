@@ -6,12 +6,16 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.model.FloatingLyricsConfig
+import com.example.model.LyricsApiConfig
+import com.example.model.LyricsCandidate
+import com.example.model.LyricsRecognitionUiState
 import com.example.model.MediaFile
 import com.example.model.MusicCategory
 import com.example.model.PlaylistSummary
 import com.example.model.ScanProgressState
 import com.example.model.SortOrder
 import com.example.model.ThemeMode
+import com.example.model.UiCustomizationConfig
 import com.example.model.VideoCategory
 import com.example.player.AudioPlaybackUiState
 import kotlinx.coroutines.flow.Flow
@@ -40,10 +44,20 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private val repository = container.repository
     private val preferences = container.preferences
+    private val lyricsRecognition = container.lyricsRecognitionService
     val coordinator = container.playbackCoordinator
 
     val playbackState: StateFlow<AudioPlaybackUiState> = coordinator.state
     val floatingConfig: StateFlow<FloatingLyricsConfig> = coordinator.floatingConfig
+
+    val uiCustomization: StateFlow<UiCustomizationConfig> = preferences.uiCustomization
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiCustomizationConfig())
+
+    val lyricsApiConfig: StateFlow<LyricsApiConfig> = preferences.lyricsApiConfig
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LyricsApiConfig())
+
+    private val _lyricsRecognitionState = MutableStateFlow(LyricsRecognitionUiState())
+    val lyricsRecognitionState: StateFlow<LyricsRecognitionUiState> = _lyricsRecognitionState.asStateFlow()
 
     val themeMode: StateFlow<ThemeMode> = preferences.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.DARK)
@@ -283,6 +297,148 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { preferences.setThemeMode(mode) }
+    }
+
+    fun updateUiCustomization(transform: (UiCustomizationConfig) -> UiCustomizationConfig) {
+        viewModelScope.launch { preferences.updateUiCustomization(transform) }
+    }
+
+    fun saveLyricsApiConfig(config: LyricsApiConfig) {
+        viewModelScope.launch {
+            preferences.saveLyricsApiConfig(config)
+            _messages.tryEmit("识别 API 配置已安全保存在本地")
+        }
+    }
+
+    fun resetLyricsRecognitionState() {
+        _lyricsRecognitionState.value = LyricsRecognitionUiState()
+    }
+
+    fun autoMatchOnlineLyrics(track: MediaFile) {
+        viewModelScope.launch {
+            _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                isRecognizing = true,
+                statusText = "正在从在线词库匹配「${track.title}」的同步歌词…"
+            )
+            val result = lyricsRecognition.matchOnlineLyrics(track)
+            result.fold(
+                onSuccess = { list ->
+                    if (list.isEmpty()) {
+                        _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                            errorMessage = "未找到精确匹配结果，可尝试修改关键词搜索，或使用「自接 AI 语音 API」直接听歌识词"
+                        )
+                    } else {
+                        _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                            candidates = list,
+                            statusText = "找到 ${list.size} 条匹配歌词"
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                        errorMessage = e.message ?: "在线歌词匹配失败，请检查网络连接"
+                    )
+                }
+            )
+        }
+    }
+
+    fun searchOnlineLyrics(query: String, track: MediaFile) {
+        viewModelScope.launch {
+            _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                isRecognizing = true,
+                statusText = "正在搜索「$query」…"
+            )
+            val result = lyricsRecognition.searchOnlineLyrics(query, track.durationMs / 1000.0)
+            result.fold(
+                onSuccess = { list ->
+                    if (list.isEmpty()) {
+                        _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                            errorMessage = "没有找到包含「$query」的歌词，建议简化歌名或去除括号后缀重试"
+                        )
+                    } else {
+                        _lyricsRecognitionState.value = LyricsRecognitionUiState(candidates = list)
+                    }
+                },
+                onFailure = { e ->
+                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                        errorMessage = e.message ?: "歌词搜索失败，请检查网络"
+                    )
+                }
+            )
+        }
+    }
+
+    fun applyLyricsCandidate(track: MediaFile, candidate: LyricsCandidate) {
+        val raw = candidate.bestLyrics
+        if (raw.isBlank()) return
+        viewModelScope.launch {
+            repository.saveManualLyrics(track.uri, raw, 0L)
+            if (coordinator.state.value.currentTrack?.uri == track.uri) {
+                coordinator.loadLyricsForCurrentTrack()
+            }
+            _messages.tryEmit(
+                if (candidate.hasSynced) "已同步匹配「${candidate.trackName}」的滚动歌词"
+                else "已应用「${candidate.trackName}」纯文本歌词"
+            )
+        }
+    }
+
+    fun recognizeLyricsWithCustomApi(track: MediaFile, config: LyricsApiConfig) {
+        viewModelScope.launch {
+            _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                isRecognizing = true,
+                statusText = "正在准备上传音频到自定义识别接口…"
+            )
+            val result = lyricsRecognition.transcribeAudioToLrc(track, config) { progress ->
+                _lyricsRecognitionState.update { it.copy(statusText = progress) }
+            }
+            result.fold(
+                onSuccess = { lrc ->
+                    repository.saveManualLyrics(track.uri, lrc, 0L)
+                    if (coordinator.state.value.currentTrack?.uri == track.uri) {
+                        coordinator.loadLyricsForCurrentTrack()
+                    }
+                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                        statusText = "AI 听歌识词完成并已同步！",
+                        lastRecognizedPreview = lrc.take(200)
+                    )
+                    _messages.tryEmit("AI 听歌识词完成，已生成同步歌词")
+                },
+                onFailure = { e ->
+                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                        errorMessage = e.message ?: "API 识别失败，请检查接口地址、模型名与密钥"
+                    )
+                }
+            )
+        }
+    }
+
+    fun extractOfflineLyrics(track: MediaFile) {
+        viewModelScope.launch {
+            _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                isRecognizing = true,
+                statusText = "正在离线解析音频内嵌歌词标签…"
+            )
+            val result = lyricsRecognition.extractOfflineLyrics(track)
+            result.fold(
+                onSuccess = { raw ->
+                    repository.saveManualLyrics(track.uri, raw, 0L)
+                    if (coordinator.state.value.currentTrack?.uri == track.uri) {
+                        coordinator.loadLyricsForCurrentTrack()
+                    }
+                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                        statusText = "离线提取成功并已同步！"
+                    )
+                    _messages.tryEmit("已成功提取本地内嵌歌词")
+                },
+                onFailure = { e ->
+                    _lyricsRecognitionState.value = LyricsRecognitionUiState(
+                        errorMessage = e.message ?: "未找到内嵌歌词"
+                    )
+                }
+            )
+        }
     }
 
     fun setFilterShortAudio(enabled: Boolean) {

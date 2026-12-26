@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -73,6 +77,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +85,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -92,18 +99,22 @@ import androidx.compose.ui.unit.sp
 import androidx.palette.graphics.Palette
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.model.CoverArtStyle
 import com.example.model.MediaFile
 import com.example.model.RepeatMode
+import com.example.model.UiCustomizationConfig
 import com.example.model.formatDuration
 import com.example.player.AudioPlaybackUiState
 import com.example.ui.theme.TechMonoFontFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImmersiveMusicPlayerScreen(
     playbackState: AudioPlaybackUiState,
+    customization: UiCustomizationConfig,
     isFavorite: Boolean,
     desktopLyricsActive: Boolean,
     onDismiss: () -> Unit,
@@ -118,6 +129,8 @@ fun ImmersiveMusicPlayerScreen(
     onOpenSpeedSheet: () -> Unit,
     onOpenSleepTimerSheet: () -> Unit,
     onOpenFloatingLyricsSheet: () -> Unit,
+    onOpenLyricsRecognition: (MediaFile) -> Unit,
+    onOpenAppearanceSettings: () -> Unit,
     onImportLrcFile: () -> Unit,
     onSaveManualLyrics: (String) -> Unit,
     onAdjustLyricsOffset: (Long) -> Unit,
@@ -131,6 +144,23 @@ fun ImmersiveMusicPlayerScreen(
     var showFullLyrics by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
+
+    // Continuous 120Hz GPU-accelerated vinyl rotation preserving angle across pause/resume
+    var vinylRotationDeg by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playbackState.isPlaying, customization.coverArtStyle) {
+        if (playbackState.isPlaying && customization.coverArtStyle == CoverArtStyle.VINYL_DISC) {
+            var lastFrameNs = 0L
+            while (isActive) {
+                withFrameNanos { frameTimeNs ->
+                    if (lastFrameNs != 0L) {
+                        val deltaSec = (frameTimeNs - lastFrameNs) / 1_000_000_000f
+                        vinylRotationDeg = (vinylRotationDeg + deltaSec * 18f) % 360f
+                    }
+                    lastFrameNs = frameTimeNs
+                }
+            }
+        }
+    }
 
     // Dynamic ambient color extracted from album artwork
     var ambientSeed by remember { mutableStateOf(Color(0xFF1A3A7A)) }
@@ -158,7 +188,7 @@ fun ImmersiveMusicPlayerScreen(
 
     val animatedAmbient by animateColorAsState(targetValue = ambientSeed, label = "ambient_color")
     val artScale by animateFloatAsState(
-        targetValue = if (playbackState.isPlaying) 1.0f else 0.93f,
+        targetValue = if (playbackState.isPlaying) 1.0f else 0.94f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "art_scale"
     )
@@ -176,15 +206,17 @@ fun ImmersiveMusicPlayerScreen(
         playbackState.positionMs.coerceIn(0L, durationMs)
     }
 
+    val glowAlpha = customization.ambientGlowIntensity.coerceIn(0.2f, 1.0f)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        animatedAmbient.copy(alpha = 0.85f),
+                        animatedAmbient.copy(alpha = glowAlpha),
                         Color(0xFF0E1422),
-                        Color(0xFF090D16)
+                        Color(0xFF070A12)
                     )
                 )
             )
@@ -196,7 +228,7 @@ fun ImmersiveMusicPlayerScreen(
                 .fillMaxSize()
                 .widthIn(max = 560.dp)
                 .align(Alignment.Center)
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 18.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top Bar
@@ -220,7 +252,7 @@ fun ImmersiveMusicPlayerScreen(
                 // Quality / Lossless Status Pill
                 Surface(
                     onClick = { track?.let(onShowMediaSpecs) },
-                    color = if (track?.isLossless == true) Color(0xFFFFCA61).copy(alpha = 0.2f)
+                    color = if (track?.isLossless == true) Color(0xFFFFCA61).copy(alpha = 0.22f)
                     else Color.White.copy(alpha = 0.12f),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.testTag("player_quality_pill")
@@ -253,20 +285,25 @@ fun ImmersiveMusicPlayerScreen(
                     }
                 }
 
-                IconButton(
-                    onClick = { track?.let(onShowMediaSpecs) }
-                ) {
-                    Icon(
-                        Icons.Rounded.Info,
-                        contentDescription = "音频参数详情",
-                        tint = Color.White.copy(alpha = 0.85f)
-                    )
+                Row {
+                    IconButton(onClick = onOpenAppearanceSettings) {
+                        Icon(
+                            Icons.Rounded.Palette,
+                            contentDescription = "外观与唱片样式定制",
+                            tint = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                    IconButton(onClick = { track?.let(onShowMediaSpecs) }) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = "音频参数详情",
+                            tint = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            // Main Stage: Artwork OR Fullscreen Synced Lyrics
+            // Main Stage: Artwork/Vinyl OR Fullscreen Synced Lyrics
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -280,7 +317,9 @@ fun ImmersiveMusicPlayerScreen(
                     if (lyricsMode) {
                         FullLyricsStage(
                             playbackState = playbackState,
+                            customization = customization,
                             onSeekTo = onSeekTo,
+                            onOpenRecognize = { track?.let(onOpenLyricsRecognition) },
                             onImportLrc = onImportLrcFile,
                             onOpenEditor = { showLyricsEditor = true },
                             onAdjustOffset = onAdjustLyricsOffset,
@@ -292,41 +331,74 @@ fun ImmersiveMusicPlayerScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.84f)
-                                    .aspectRatio(1f)
-                                    .scale(artScale)
-                                    .shadow(24.dp, RoundedCornerShape(28.dp))
-                                    .clip(RoundedCornerShape(28.dp))
-                                    .clickable { showFullLyrics = true }
-                                    .testTag("player_artwork_box")
-                            ) {
-                                AsyncImage(
-                                    model = track?.albumArtUri ?: R.drawable.img_default_album_art_1798315194686,
-                                    contentDescription = "专辑封面，点击查看同步歌词",
-                                    placeholder = painterResource(R.drawable.img_default_album_art_1798315194686),
-                                    error = painterResource(R.drawable.img_default_album_art_1798315194686),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                            when (customization.coverArtStyle) {
+                                CoverArtStyle.VINYL_DISC -> {
+                                    VinylArtworkStage(
+                                        artUri = track?.albumArtUri,
+                                        rotationDeg = vinylRotationDeg,
+                                        scale = artScale,
+                                        onClick = { showFullLyrics = true }
+                                    )
+                                }
+                                CoverArtStyle.IMMERSIVE_LARGE -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.92f)
+                                            .aspectRatio(1f)
+                                            .scale(artScale)
+                                            .shadow(28.dp, RoundedCornerShape(24.dp))
+                                            .clip(RoundedCornerShape(24.dp))
+                                            .clickable { showFullLyrics = true }
+                                            .testTag("player_artwork_box")
+                                    ) {
+                                        AsyncImage(
+                                            model = track?.albumArtUri ?: R.drawable.img_default_album_art_1798315194686,
+                                            contentDescription = "专辑封面，点击查看同步歌词",
+                                            placeholder = painterResource(R.drawable.img_default_album_art_1798315194686),
+                                            error = painterResource(R.drawable.img_default_album_art_1798315194686),
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                                CoverArtStyle.ROUNDED_CARD -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.8f)
+                                            .aspectRatio(1f)
+                                            .scale(artScale)
+                                            .shadow(24.dp, RoundedCornerShape(customization.cornerStyle.cardDp.dp))
+                                            .clip(RoundedCornerShape(customization.cornerStyle.cardDp.dp))
+                                            .clickable { showFullLyrics = true }
+                                            .testTag("player_artwork_box")
+                                    ) {
+                                        AsyncImage(
+                                            model = track?.albumArtUri ?: R.drawable.img_default_album_art_1798315194686,
+                                            contentDescription = "专辑封面，点击查看同步歌词",
+                                            placeholder = painterResource(R.drawable.img_default_album_art_1798315194686),
+                                            error = painterResource(R.drawable.img_default_album_art_1798315194686),
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
                             }
 
-                            Spacer(Modifier.height(22.dp))
+                            Spacer(Modifier.height(16.dp))
 
-                            // Live 2-line synced lyrics preview
+                            // Live synced lyrics preview with quick recognize shortcut
                             Surface(
                                 onClick = { showFullLyrics = true },
-                                color = Color.White.copy(alpha = 0.08f),
+                                color = Color.White.copy(alpha = 0.09f),
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("player_lyrics_preview")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     val currentLine = playbackState.currentLyricText
                                     if (currentLine.isNotBlank()) {
@@ -352,9 +424,9 @@ fun ImmersiveMusicPlayerScreen(
                                         }
                                     } else {
                                         Text(
-                                            text = "点击展开歌词 · 支持 .lrc 导入与时间轴同步",
+                                            text = "点击展开全屏歌词 · 可使用下方「识词」自动识别同步",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color.White.copy(alpha = 0.65f),
+                                            color = Color.White.copy(alpha = 0.72f),
                                             textAlign = TextAlign.Center
                                         )
                                     }
@@ -365,7 +437,7 @@ fun ImmersiveMusicPlayerScreen(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
 
             // Track Info & Favorite Row
             Row(
@@ -386,6 +458,16 @@ fun ImmersiveMusicPlayerScreen(
                         color = Color.White.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = { showFullLyrics = !showFullLyrics },
+                    modifier = Modifier.testTag("player_toggle_lyrics_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.Lyrics,
+                        contentDescription = "切换全屏同步歌词",
+                        tint = if (showFullLyrics) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f)
                     )
                 }
                 IconButton(
@@ -430,30 +512,27 @@ fun ImmersiveMusicPlayerScreen(
                 Text(
                     text = formatDuration(displayPosMs),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = Color.White.copy(alpha = 0.75f)
                 )
-                if (playbackState.sleepTimer.isActive) {
-                    Text(
-                        text = if (playbackState.sleepTimer.stopAfterCurrentTrack) "播完本曲关闭"
-                        else "定时 ${formatDuration(playbackState.sleepTimer.remainingMs)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFFFCA61)
-                    )
-                } else if (playbackState.playbackSpeed != 1.0f) {
-                    Text(
-                        text = String.format("%.2fx 倍速", playbackState.playbackSpeed),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
+                Text(
+                    text = when {
+                        playbackState.sleepTimer.isActive && playbackState.sleepTimer.stopAfterCurrentTrack -> "定时：播完本曲停止"
+                        playbackState.sleepTimer.isActive -> "定时关闭：${formatDuration(playbackState.sleepTimer.remainingMs)}"
+                        playbackState.playbackSpeed != 1.0f -> String.format("当前倍速：%.2fx", playbackState.playbackSpeed)
+                        else -> "轻点封面可切换全屏同步歌词"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (playbackState.sleepTimer.isActive) Color(0xFFFFCA61)
+                    else Color.White.copy(alpha = 0.58f)
+                )
                 Text(
                     text = formatDuration(playbackState.durationMs),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = Color.White.copy(alpha = 0.75f)
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
 
             // Primary Transport Deck
             Row(
@@ -488,7 +567,7 @@ fun ImmersiveMusicPlayerScreen(
                     shape = RoundedCornerShape(playBtnCorner),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(68.dp)
                         .testTag("player_play_pause_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -496,7 +575,7 @@ fun ImmersiveMusicPlayerScreen(
                             imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = "播放或暂停",
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(36.dp)
                         )
                     }
                 }
@@ -529,66 +608,62 @@ fun ImmersiveMusicPlayerScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Secondary Controls Row: Speed, Sleep Timer, Lyrics, Desktop Lyrics, Queue
+            // Secondary Controls Row WITH clear labels + descriptive small captions!
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                PlayerActionTile(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "识词",
+                    caption = "在线/API",
+                    highlighted = false,
+                    onClick = { track?.let(onOpenLyricsRecognition) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("player_recognize_lyrics_button")
+                )
+                PlayerActionTile(
+                    icon = Icons.Rounded.Speed,
+                    title = "倍速",
+                    caption = "${playbackState.playbackSpeed}x调速",
+                    highlighted = playbackState.playbackSpeed != 1.0f,
                     onClick = onOpenSpeedSheet,
-                    modifier = Modifier.testTag("player_speed_button")
-                ) {
-                    Icon(
-                        Icons.Rounded.Speed,
-                        contentDescription = "倍速播放",
-                        tint = if (playbackState.playbackSpeed != 1.0f) MaterialTheme.colorScheme.secondary
-                        else Color.White.copy(alpha = 0.8f)
-                    )
-                }
-                IconButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("player_speed_button")
+                )
+                PlayerActionTile(
+                    icon = Icons.Rounded.Timer,
+                    title = "定时",
+                    caption = if (playbackState.sleepTimer.isActive) "计时中" else "到点停播",
+                    highlighted = playbackState.sleepTimer.isActive,
                     onClick = onOpenSleepTimerSheet,
-                    modifier = Modifier.testTag("player_sleep_timer_button")
-                ) {
-                    Icon(
-                        Icons.Rounded.Timer,
-                        contentDescription = "定时关闭",
-                        tint = if (playbackState.sleepTimer.isActive) Color(0xFFFFCA61)
-                        else Color.White.copy(alpha = 0.8f)
-                    )
-                }
-                IconButton(
-                    onClick = { showFullLyrics = !showFullLyrics },
-                    modifier = Modifier.testTag("player_toggle_lyrics_button")
-                ) {
-                    Icon(
-                        Icons.Rounded.Lyrics,
-                        contentDescription = "切换同步歌词",
-                        tint = if (showFullLyrics) MaterialTheme.colorScheme.primary
-                        else Color.White.copy(alpha = 0.8f)
-                    )
-                }
-                IconButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("player_sleep_timer_button")
+                )
+                PlayerActionTile(
+                    icon = Icons.Rounded.Subtitles,
+                    title = "悬浮词",
+                    caption = if (desktopLyricsActive) "已开启" else "桌面显示",
+                    highlighted = desktopLyricsActive,
                     onClick = onOpenFloatingLyricsSheet,
-                    modifier = Modifier.testTag("player_desktop_lyrics_button")
-                ) {
-                    Icon(
-                        Icons.Rounded.Subtitles,
-                        contentDescription = "桌面悬浮歌词",
-                        tint = if (desktopLyricsActive) MaterialTheme.colorScheme.secondary
-                        else Color.White.copy(alpha = 0.8f)
-                    )
-                }
-                IconButton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("player_desktop_lyrics_button")
+                )
+                PlayerActionTile(
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    title = "队列",
+                    caption = "${playbackState.queue.size}首待播",
+                    highlighted = false,
                     onClick = { showQueueSheet = true },
-                    modifier = Modifier.testTag("player_queue_button")
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = "当前播放队列",
-                        tint = Color.White.copy(alpha = 0.8f)
-                    )
-                }
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("player_queue_button")
+                )
             }
         }
     }
@@ -604,7 +679,12 @@ fun ImmersiveMusicPlayerScreen(
             ) {
                 Text(
                     text = "当前播放队列 (${playbackState.queue.size})",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Text(
+                    text = "点击任意曲目立即切歌，支持后台自动连续播放下一首",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
                 LazyColumn(
@@ -682,9 +762,114 @@ fun ImmersiveMusicPlayerScreen(
 }
 
 @Composable
+private fun VinylArtworkStage(
+    artUri: String?,
+    rotationDeg: Float,
+    scale: Float,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(0.76f)
+            .aspectRatio(1f)
+            .scale(scale)
+            .graphicsLayer { rotationZ = rotationDeg }
+            .shadow(28.dp, CircleShape)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF282D3B),
+                        Color(0xFF10131C),
+                        Color(0xFF1E2433),
+                        Color(0xFF0A0D14)
+                    )
+                )
+            )
+            .border(3.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .clickable { onClick() }
+            .testTag("player_artwork_box"),
+        contentAlignment = Alignment.Center
+    ) {
+        // Subtle vinyl outer groove ring
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.86f)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+        )
+        AsyncImage(
+            model = artUri ?: R.drawable.img_default_album_art_1798315194686,
+            contentDescription = "旋转黑胶专辑封面，点击展开同步歌词",
+            placeholder = painterResource(R.drawable.img_default_album_art_1798315194686),
+            error = painterResource(R.drawable.img_default_album_art_1798315194686),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize(0.68f)
+                .clip(CircleShape)
+                .border(2.dp, Color(0xFFFFCA61).copy(alpha = 0.45f), CircleShape)
+        )
+        // Vinyl spindle center dot
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF0B0E17))
+                .border(2.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+        )
+    }
+}
+
+@Composable
+private fun PlayerActionTile(
+    icon: ImageVector,
+    title: String,
+    caption: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+        else Color.White.copy(alpha = 0.07f),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = "$title，$caption",
+                tint = if (highlighted) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                maxLines = 1
+            )
+            Text(
+                text = caption,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                color = if (highlighted) Color(0xFFFFDF94) else Color.White.copy(alpha = 0.56f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun FullLyricsStage(
     playbackState: AudioPlaybackUiState,
+    customization: UiCustomizationConfig,
     onSeekTo: (Long) -> Unit,
+    onOpenRecognize: () -> Unit,
     onImportLrc: () -> Unit,
     onOpenEditor: () -> Unit,
     onAdjustOffset: (Long) -> Unit,
@@ -693,6 +878,8 @@ private fun FullLyricsStage(
     val lines = playbackState.lyrics.lines
     val activeIdx = playbackState.activeLyricIndex
     val listState = rememberLazyListState()
+    val textAlign = if (customization.lyricsCenterAlign) TextAlign.Center else TextAlign.Start
+    val hAlign = if (customization.lyricsCenterAlign) Alignment.CenterHorizontally else Alignment.Start
 
     LaunchedEffect(activeIdx, lines.size) {
         if (activeIdx in lines.indices) {
@@ -716,13 +903,13 @@ private fun FullLyricsStage(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(24.dp)
+                    modifier = Modifier.padding(20.dp)
                 ) {
                     Icon(
                         Icons.Rounded.Lyrics,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(52.dp)
+                        modifier = Modifier.size(50.dp)
                     )
                     Text(
                         text = "暂无同步歌词",
@@ -730,11 +917,22 @@ private fun FullLyricsStage(
                         color = Color.White
                     )
                     Text(
-                        text = "可导入本地 .lrc 歌词文件，或粘贴标准 LRC 时间轴歌词实时同步",
+                        text = "支持免费在线词库精准匹配、自接 AI 语音 API 听歌识词，或导入本地 .lrc 文件",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = Color.White.copy(alpha = 0.72f),
                         textAlign = TextAlign.Center
                     )
+                    Button(
+                        onClick = onOpenRecognize,
+                        modifier = Modifier
+                            .fillMaxWidth(0.85f)
+                            .height(48.dp)
+                            .testTag("lyrics_empty_recognize_button")
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("智能识别歌词 (在线 / AI API)")
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FilledTonalButton(
                             onClick = onImportLrc,
@@ -750,7 +948,7 @@ private fun FullLyricsStage(
                         ) {
                             Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("编辑歌词", color = Color.White)
+                            Text("手动编辑", color = Color.White)
                         }
                     }
                 }
@@ -758,7 +956,7 @@ private fun FullLyricsStage(
         } else {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(vertical = 84.dp),
+                contentPadding = PaddingValues(vertical = 80.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -766,6 +964,7 @@ private fun FullLyricsStage(
             ) {
                 itemsIndexed(lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { index, line ->
                     val isActive = index == activeIdx && playbackState.lyrics.isSynced
+                    val activeSp = customization.lyricsFontSizeSp.coerceIn(16f, 28f)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -778,15 +977,15 @@ private fun FullLyricsStage(
                                 }
                             }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = hAlign
                     ) {
                         Text(
                             text = line.text,
-                            fontSize = if (isActive) 21.sp else 16.sp,
-                            lineHeight = if (isActive) 30.sp else 24.sp,
+                            fontSize = if (isActive) activeSp.sp else (activeSp - 4.5f).coerceAtLeast(13f).sp,
+                            lineHeight = if (isActive) (activeSp + 9f).sp else (activeSp + 3f).sp,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
                             color = if (isActive) Color.White else Color.White.copy(alpha = 0.45f),
-                            textAlign = TextAlign.Center
+                            textAlign = textAlign
                         )
                         if (!line.translation.isNullOrBlank()) {
                             Spacer(Modifier.height(3.dp))
@@ -794,14 +993,14 @@ private fun FullLyricsStage(
                                 text = line.translation,
                                 fontSize = if (isActive) 15.sp else 13.sp,
                                 color = if (isActive) Color(0xFFFFDF94) else Color.White.copy(alpha = 0.35f),
-                                textAlign = TextAlign.Center
+                                textAlign = textAlign
                             )
                         }
                     }
                 }
             }
 
-            // Lyrics Calibration & Import Bar
+            // Lyrics Calibration & Recognition Bar with clear captions
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -809,20 +1008,25 @@ private fun FullLyricsStage(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { onAdjustOffset(-500L) }) {
-                        Text("-0.5s", color = Color.White.copy(alpha = 0.85f), fontFamily = TechMonoFontFamily)
+                        Text("-0.5s", color = Color.White.copy(alpha = 0.9f), fontFamily = TechMonoFontFamily)
                     }
+                    Text(
+                        text = String.format("偏移%.1fs", playbackState.lyrics.offsetMs / 1000f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
                     TextButton(onClick = { onAdjustOffset(500L) }) {
-                        Text("+0.5s", color = Color.White.copy(alpha = 0.85f), fontFamily = TechMonoFontFamily)
+                        Text("+0.5s", color = Color.White.copy(alpha = 0.9f), fontFamily = TechMonoFontFamily)
                     }
                 }
-                Text(
-                    text = "偏移 ${String.format("%.1fs", playbackState.lyrics.offsetMs / 1000f)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.6f)
-                )
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onOpenRecognize) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFFFFCA61), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("识词", color = Color(0xFFFFDF94))
+                    }
                     IconButton(onClick = onImportLrc) {
                         Icon(Icons.Rounded.FileOpen, contentDescription = "导入 LRC 文件", tint = Color.White)
                     }

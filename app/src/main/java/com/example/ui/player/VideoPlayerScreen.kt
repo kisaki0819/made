@@ -84,6 +84,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -530,25 +531,28 @@ fun VideoPlayerScreen(
                             }
                         }
                     }
-                    IconButton(onClick = { showTracksSheet = true }) {
-                        Icon(Icons.Rounded.Subtitles, contentDescription = "音轨与字幕", tint = Color.White)
-                    }
-                    IconButton(onClick = onOpenSleepTimerSheet) {
-                        Icon(
-                            Icons.Rounded.Timer,
-                            contentDescription = "定时关闭",
-                            tint = if (sleepTimer.isActive) Color(0xFFFFCA61) else Color.White
-                        )
-                    }
-                    IconButton(onClick = { showSpecsDialog = true }) {
-                        Icon(Icons.Rounded.Info, contentDescription = "原画参数", tint = Color.White)
-                    }
-                    IconButton(
+                    VideoHudIconLabelButton(
+                        icon = Icons.Rounded.Subtitles,
+                        label = "音轨字幕",
+                        onClick = { showTracksSheet = true }
+                    )
+                    VideoHudIconLabelButton(
+                        icon = Icons.Rounded.Timer,
+                        label = if (sleepTimer.isActive) "计时中" else "定时",
+                        tint = if (sleepTimer.isActive) Color(0xFFFFCA61) else Color.White,
+                        onClick = onOpenSleepTimerSheet
+                    )
+                    VideoHudIconLabelButton(
+                        icon = Icons.Rounded.Info,
+                        label = "原画参数",
+                        onClick = { showSpecsDialog = true }
+                    )
+                    VideoHudIconLabelButton(
+                        icon = Icons.Rounded.LockOpen,
+                        label = "锁屏",
                         onClick = { isLocked = true },
                         modifier = Modifier.testTag("video_lock_button")
-                    ) {
-                        Icon(Icons.Rounded.LockOpen, contentDescription = "锁定屏幕", tint = Color.White)
-                    }
+                    )
                 }
 
                 // Bottom Gradient Control Deck
@@ -559,9 +563,16 @@ fun VideoPlayerScreen(
                             Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f)))
                         )
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                         .align(Alignment.BottomCenter)
                 ) {
+                    Text(
+                        text = "手势提示：左滑调亮度 · 右滑调音量 · 横滑快进退 · 长按 2.0x 加速",
+                        fontSize = 10.5.sp,
+                        color = Color.White.copy(alpha = 0.62f),
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+
                     val safeDuration = durationMs.coerceAtLeast(1L)
                     val shownPos = if (isDraggingSeek) (dragSeekFraction * safeDuration).toLong() else positionMs
 
@@ -666,32 +677,20 @@ fun VideoPlayerScreen(
                             }
                         }
 
-                        // Right Utility Pills (Speed, Aspect Ratio, Orientation)
+                        // Right Utility Pills with clear labels
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Surface(
+                            VideoHudIconLabelButton(
+                                icon = Icons.Rounded.Speed,
+                                label = "${playbackSpeed}x倍速",
                                 onClick = { showSpeedSheet = true },
-                                color = Color.White.copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.testTag("video_speed_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    Text(
-                                        text = "${playbackSpeed}x",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-
-                            IconButton(
+                            )
+                            VideoHudIconLabelButton(
+                                icon = Icons.Rounded.AspectRatio,
+                                label = resizeMode.label,
                                 onClick = {
                                     resizeMode = when (resizeMode) {
                                         VideoResizeMode.FIT -> VideoResizeMode.ZOOM
@@ -702,11 +701,10 @@ fun VideoPlayerScreen(
                                     hudInteractionTick++
                                 },
                                 modifier = Modifier.testTag("video_aspect_button")
-                            ) {
-                                Icon(Icons.Rounded.AspectRatio, contentDescription = "切换画面比例", tint = Color.White)
-                            }
-
-                            IconButton(
+                            )
+                            VideoHudIconLabelButton(
+                                icon = Icons.Rounded.ScreenRotation,
+                                label = if (isLandscape) "竖屏" else "横屏",
                                 onClick = {
                                     isLandscape = !isLandscape
                                     activity?.requestedOrientation = if (isLandscape) {
@@ -717,9 +715,7 @@ fun VideoPlayerScreen(
                                     hudInteractionTick++
                                 },
                                 modifier = Modifier.testTag("video_rotate_button")
-                            ) {
-                                Icon(Icons.Rounded.ScreenRotation, contentDescription = "切换横竖屏", tint = Color.White)
-                            }
+                            )
                         }
                     }
                 }
@@ -800,6 +796,37 @@ fun VideoPlayerScreen(
             streamDetails = streamDetails,
             onDismiss = { showSpecsDialog = false }
         )
+    }
+}
+
+@Composable
+private fun VideoHudIconLabelButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color = Color.White,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = Color.Transparent,
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                color = tint.copy(alpha = 0.88f),
+                maxLines = 1
+            )
+        }
     }
 }
 

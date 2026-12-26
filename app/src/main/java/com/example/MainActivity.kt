@@ -1,12 +1,16 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -60,15 +64,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.model.MediaFile
+import com.example.model.RefreshRateMode
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.AppearanceCustomizationSheet
 import com.example.ui.components.FloatingLyricsSettingsSheet
 import com.example.ui.components.InAppFloatingLyricsOverlay
 import com.example.ui.components.LocalScanSheet
+import com.example.ui.components.LyricsRecognitionSheet
 import com.example.ui.components.MediaSpecsDialog
 import com.example.ui.components.MiniMusicPlayerBar
 import com.example.ui.components.PlaybackSpeedSheet
 import com.example.ui.components.SleepTimerSheet
-import com.example.ui.components.ThemeSettingsSheet
 import com.example.ui.player.ImmersiveMusicPlayerScreen
 import com.example.ui.player.VideoPlayerScreen
 import com.example.ui.screens.MusicScreen
@@ -77,6 +83,7 @@ import com.example.ui.screens.VideoScreen
 import com.example.ui.theme.LingYingTheme
 import com.example.viewmodel.MainViewModel
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
 
 @Serializable
 data object MusicRoute
@@ -97,33 +104,90 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val appContainer = (application as LingYingApplication).container
+        val maxRefreshRateHz = detectMaxSupportedRefreshRateHz(this)
         setContent {
             val viewModel: MainViewModel = viewModel(
                 factory = MainViewModel.Factory(appContainer)
             )
-            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val customization by viewModel.uiCustomization.collectAsStateWithLifecycle()
 
-            LingYingTheme(themeMode = themeMode) {
+            // Dynamically apply 120Hz High Refresh Rate preference to Activity Window
+            LaunchedEffect(customization.refreshRateMode) {
+                applyPreferredRefreshRate(this@MainActivity, customization.refreshRateMode)
+            }
+
+            LingYingTheme(customization = customization) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    LingYingAppShell(viewModel = viewModel)
+                    LingYingAppShell(
+                        viewModel = viewModel,
+                        maxSupportedRefreshRateHz = maxRefreshRateHz
+                    )
                 }
             }
         }
     }
 }
 
+private fun detectMaxSupportedRefreshRateHz(context: Context): Int {
+    return runCatching {
+        val dm = context.getSystemService(DisplayManager::class.java)
+        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: return 60
+        val currentMode = display.mode
+        val maxRate = display.supportedModes
+            .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
+            .maxOfOrNull { it.refreshRate }
+            ?: display.refreshRate
+        maxRate.roundToInt().coerceAtLeast(60)
+    }.getOrDefault(60)
+}
+
+private fun applyPreferredRefreshRate(activity: Activity, mode: RefreshRateMode) {
+    runCatching {
+        val window = activity.window ?: return
+        val dm = activity.getSystemService(DisplayManager::class.java)
+        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val currentMode = display.mode
+        val lp = window.attributes
+
+        if (mode == RefreshRateMode.HIGH_120HZ) {
+            val bestMode = display.supportedModes
+                .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+            if (bestMode != null) {
+                lp.preferredDisplayModeId = bestMode.modeId
+                lp.preferredRefreshRate = bestMode.refreshRate
+            } else {
+                lp.preferredRefreshRate = 120f
+            }
+            if (Build.VERSION.SDK_INT >= 35) {
+                window.frameRateBoostOnTouchEnabled = true
+            }
+        } else {
+            lp.preferredDisplayModeId = 0
+            lp.preferredRefreshRate = 0f
+        }
+        window.attributes = lp
+    }
+}
+
 @Composable
-private fun LingYingAppShell(viewModel: MainViewModel) {
+private fun LingYingAppShell(
+    viewModel: MainViewModel,
+    maxSupportedRefreshRateHz: Int
+) {
     val context = LocalContext.current
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val floatingConfig by viewModel.floatingConfig.collectAsStateWithLifecycle()
-    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val customization by viewModel.uiCustomization.collectAsStateWithLifecycle()
+    val lyricsApiConfig by viewModel.lyricsApiConfig.collectAsStateWithLifecycle()
+    val lyricsRecognitionState by viewModel.lyricsRecognitionState.collectAsStateWithLifecycle()
+
     val filterShortAudio by viewModel.filterShortAudio.collectAsStateWithLifecycle()
     val videoGridMode by viewModel.videoGridMode.collectAsStateWithLifecycle()
     val audioSortOrder by viewModel.audioSortOrder.collectAsStateWithLifecycle()
@@ -155,11 +219,11 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showFloatingLyricsSheet by remember { mutableStateOf(false) }
-    var showSettingsSheet by remember { mutableStateOf(false) }
+    var showAppearanceSheet by remember { mutableStateOf(false) }
+    var recognizeLyricsTarget by remember { mutableStateOf<MediaFile?>(null) }
     var addToPlaylistTarget by remember { mutableStateOf<MediaFile?>(null) }
     var mediaSpecsTarget by remember { mutableStateOf<MediaFile?>(null) }
 
-    // Permissions state
     fun checkMediaPermissions(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED ||
@@ -236,21 +300,18 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
         mediaPermissionLauncher.launch(perms)
     }
 
-    // Auto-scan immediately if permissions are already granted so Music & Video tabs populate right away
     LaunchedEffect(Unit) {
         if (hasMediaPermission) {
             viewModel.scanDeviceLibrary(silent = true)
         }
     }
 
-    // Collect toast messages
     LaunchedEffect(Unit) {
         viewModel.messages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
 
-    // Fullscreen Video Player takes over cleanly
     val videoReq = activeVideoRequest
     if (videoReq != null) {
         VideoPlayerScreen(
@@ -266,6 +327,7 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
     } else if (showFullMusicPlayer && playbackState.currentTrack != null) {
         ImmersiveMusicPlayerScreen(
             playbackState = playbackState,
+            customization = customization,
             isFavorite = playbackState.currentTrack?.uri in favoriteUris,
             desktopLyricsActive = floatingConfig.desktopEnabled || floatingConfig.inAppEnabled,
             onDismiss = { showFullMusicPlayer = false },
@@ -285,6 +347,11 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
                 hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
                 showFloatingLyricsSheet = true
             },
+            onOpenLyricsRecognition = { track ->
+                viewModel.resetLyricsRecognitionState()
+                recognizeLyricsTarget = track
+            },
+            onOpenAppearanceSettings = { showAppearanceSheet = true },
             onImportLrcFile = { importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
             onSaveManualLyrics = { raw ->
                 viewModel.coordinator.saveManualLyricsForCurrentTrack(raw)
@@ -434,6 +501,7 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
                                     selectedGroupKey = selectedMusicGroup,
                                     searchQuery = musicSearch,
                                     sortOrder = audioSortOrder,
+                                    customization = customization,
                                     currentPlayingUri = playbackState.currentTrack?.uri,
                                     isPlaying = playbackState.isPlaying,
                                     favoriteUris = favoriteUris,
@@ -455,6 +523,10 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
                                     onPlayNext = viewModel::playNextInQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onAddToPlaylist = { addToPlaylistTarget = it },
+                                    onRecognizeLyrics = { track ->
+                                        viewModel.resetLyricsRecognitionState()
+                                        recognizeLyricsTarget = track
+                                    },
                                     onShowDetails = { mediaSpecsTarget = it },
                                     onOpenScanSheet = { showScanSheet = true },
                                     onOpenSleepTimer = { showSleepTimerSheet = true },
@@ -462,7 +534,7 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
                                         hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
                                         showFloatingLyricsSheet = true
                                     },
-                                    onOpenSettings = { showSettingsSheet = true }
+                                    onOpenSettings = { showAppearanceSheet = true }
                                 )
                             }
 
@@ -489,7 +561,7 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
                                     onAddToPlaylist = { addToPlaylistTarget = it },
                                     onShowDetails = { mediaSpecsTarget = it },
                                     onOpenScanSheet = { showScanSheet = true },
-                                    onOpenSettings = { showSettingsSheet = true }
+                                    onOpenSettings = { showAppearanceSheet = true }
                                 )
                             }
 
@@ -519,7 +591,6 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
                         }
                     }
 
-                    // Zero-permission in-app floating lyrics pill overlay
                     InAppFloatingLyricsOverlay(
                         playbackState = playbackState,
                         config = floatingConfig,
@@ -607,16 +678,32 @@ private fun LingYingAppShell(viewModel: MainViewModel) {
         )
     }
 
-    if (showSettingsSheet) {
-        ThemeSettingsSheet(
-            currentTheme = themeMode,
-            onSelectTheme = viewModel::setThemeMode,
+    if (showAppearanceSheet) {
+        AppearanceCustomizationSheet(
+            config = customization,
+            maxSupportedRefreshRateHz = maxSupportedRefreshRateHz,
+            onUpdateConfig = viewModel::updateUiCustomization,
             onOpenFloatingLyrics = {
                 hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
                 showFloatingLyricsSheet = true
             },
             onOpenScan = { showScanSheet = true },
-            onDismiss = { showSettingsSheet = false }
+            onDismiss = { showAppearanceSheet = false }
+        )
+    }
+
+    recognizeLyricsTarget?.let { targetTrack ->
+        LyricsRecognitionSheet(
+            track = targetTrack,
+            recognitionState = lyricsRecognitionState,
+            apiConfig = lyricsApiConfig,
+            onAutoMatchOnline = { viewModel.autoMatchOnlineLyrics(targetTrack) },
+            onSearchOnline = { q -> viewModel.searchOnlineLyrics(q, targetTrack) },
+            onApplyCandidate = { cand -> viewModel.applyLyricsCandidate(targetTrack, cand) },
+            onSaveApiConfig = viewModel::saveLyricsApiConfig,
+            onRecognizeWithCustomApi = { cfg -> viewModel.recognizeLyricsWithCustomApi(targetTrack, cfg) },
+            onExtractOfflineEmbedded = { viewModel.extractOfflineLyrics(targetTrack) },
+            onDismiss = { recognizeLyricsTarget = null }
         )
     }
 

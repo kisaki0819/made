@@ -200,7 +200,7 @@ fun PlaylistsScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 // Quick Recently Played Hero Card
-                item(key = "recent_played_card") {
+                item(key = "recent_played_card", contentType = "recent_hero") {
                     Surface(
                         onClick = { showRecentDetail = true },
                         shape = MaterialTheme.shapes.large,
@@ -238,7 +238,7 @@ fun PlaylistsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("最近播放", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = "已记录 ${recentMedia.size} 个近期音视频",
+                                    text = "已记录 ${recentMedia.size} 个近期音视频 · 点击快速续播",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -252,7 +252,7 @@ fun PlaylistsScreen(
                     }
                 }
 
-                items(playlists, key = { it.id }) { playlist ->
+                items(playlists, key = { it.id }, contentType = { "playlist_card" }) { playlist ->
                     PlaylistCardRow(
                         playlist = playlist,
                         onClick = { selectedPlaylist = playlist },
@@ -502,7 +502,11 @@ private fun PlaylistItemsDetailView(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                itemsIndexed(items, key = { _, it -> it.uri }) { index, media ->
+                itemsIndexed(
+                    items = items,
+                    key = { _, it -> it.uri },
+                    contentType = { _, _ -> "playlist_media_item" }
+                ) { index, media ->
                     Surface(
                         onClick = { onPlayItem(items, index) },
                         shape = MaterialTheme.shapes.medium,

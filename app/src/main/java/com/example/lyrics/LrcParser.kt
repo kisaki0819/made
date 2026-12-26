@@ -177,8 +177,40 @@ object LrcParser {
             ) {
                 extractId3UsltLyrics(header)?.let { return it }
             }
+
+            // Check MP4/M4A ©lyr atom (0xA9 'l' 'y' 'r')
+            extractMp4LyricsAtom(header)?.let { return it }
+
             null
         }.getOrNull()
+    }
+
+    private fun extractMp4LyricsAtom(bytes: ByteArray): String? {
+        val marker = byteArrayOf(0xA9.toByte(), 'l'.code.toByte(), 'y'.code.toByte(), 'r'.code.toByte())
+        for (i in 0 until bytes.size - 24) {
+            if (bytes[i] == marker[0] && bytes[i + 1] == marker[1] &&
+                bytes[i + 2] == marker[2] && bytes[i + 3] == marker[3]
+            ) {
+                // Next sub-atom should be 'data' at i+8..i+11, length at i+4..i+7
+                val dataAtomSize = ((bytes[i + 4].toInt() and 0xFF) shl 24) or
+                    ((bytes[i + 5].toInt() and 0xFF) shl 16) or
+                    ((bytes[i + 6].toInt() and 0xFF) shl 8) or
+                    (bytes[i + 7].toInt() and 0xFF)
+                val isData = bytes[i + 8] == 'd'.code.toByte() &&
+                    bytes[i + 9] == 'a'.code.toByte() &&
+                    bytes[i + 10] == 't'.code.toByte() &&
+                    bytes[i + 11] == 'a'.code.toByte()
+                if (isData && dataAtomSize > 16) {
+                    val textStart = i + 20
+                    val textLen = (dataAtomSize - 16).coerceAtMost(bytes.size - textStart)
+                    if (textLen > 0) {
+                        val txt = String(bytes, textStart, textLen, Charsets.UTF_8).trim()
+                        if (txt.isNotEmpty()) return txt
+                    }
+                }
+            }
+        }
+        return null
     }
 
     private fun extractFlacVorbisLyrics(bytes: ByteArray): String? {
