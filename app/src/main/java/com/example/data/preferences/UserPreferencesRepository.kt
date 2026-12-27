@@ -23,6 +23,7 @@ import com.example.model.ListDensity
 import com.example.model.LyricsApiConfig
 import com.example.model.LyricsHighlightPreset
 import com.example.model.MiniPlayerStyle
+import com.example.model.MusicViewMode
 import com.example.model.PlayerBgStyle
 import com.example.model.RefreshRateMode
 import com.example.model.SortOrder
@@ -30,6 +31,7 @@ import com.example.model.ThemeMode
 import com.example.model.TranslationConfig
 import com.example.model.TranslationEngineMode
 import com.example.model.UiCustomizationConfig
+import com.example.model.VideoViewMode
 import com.example.model.VisualizerStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -66,6 +68,8 @@ class UserPreferencesRepository(private val context: Context) {
 
         val FILTER_SHORT_AUDIO = booleanPreferencesKey("filter_short_audio")
         val VIDEO_GRID_MODE = booleanPreferencesKey("video_grid_mode")
+        val MUSIC_VIEW_MODE = stringPreferencesKey("music_view_mode")
+        val VIDEO_VIEW_MODE = stringPreferencesKey("video_view_mode")
         val AUDIO_SORT = stringPreferencesKey("audio_sort")
         val VIDEO_SORT = stringPreferencesKey("video_sort")
 
@@ -171,8 +175,18 @@ class UserPreferencesRepository(private val context: Context) {
         prefs[Keys.FILTER_SHORT_AUDIO] ?: true
     }
 
-    val videoGridMode: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.VIDEO_GRID_MODE] ?: true
+    val musicViewMode: Flow<MusicViewMode> = context.dataStore.data.map { prefs ->
+        parseEnum(prefs[Keys.MUSIC_VIEW_MODE], MusicViewMode.LIST)
+    }
+
+    val videoViewMode: Flow<VideoViewMode> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.VIDEO_VIEW_MODE]
+        if (!raw.isNullOrBlank()) {
+            parseEnum(raw, VideoViewMode.GRID_2COL)
+        } else {
+            val legacyGrid = prefs[Keys.VIDEO_GRID_MODE] ?: true
+            if (legacyGrid) VideoViewMode.GRID_2COL else VideoViewMode.LIST
+        }
     }
 
     val audioSortOrder: Flow<SortOrder> = context.dataStore.data.map { prefs ->
@@ -261,8 +275,15 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.FILTER_SHORT_AUDIO] = enabled }
     }
 
-    suspend fun setVideoGridMode(grid: Boolean) {
-        context.dataStore.edit { it[Keys.VIDEO_GRID_MODE] = grid }
+    suspend fun setMusicViewMode(mode: MusicViewMode) {
+        context.dataStore.edit { it[Keys.MUSIC_VIEW_MODE] = mode.name }
+    }
+
+    suspend fun setVideoViewMode(mode: VideoViewMode) {
+        context.dataStore.edit {
+            it[Keys.VIDEO_VIEW_MODE] = mode.name
+            it[Keys.VIDEO_GRID_MODE] = mode != VideoViewMode.LIST
+        }
     }
 
     suspend fun setAudioSortOrder(order: SortOrder) {

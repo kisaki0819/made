@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AppSettingsAlt
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
@@ -122,6 +123,7 @@ fun AppearanceCustomizationSheet(
     onResetDefaults: () -> Unit,
     onOpenFloatingLyrics: () -> Unit,
     onOpenScan: () -> Unit,
+    onOpenDefaultAppSettings: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val paletteColors = mapOf(
@@ -855,6 +857,17 @@ fun AppearanceCustomizationSheet(
                     .clickable {
                         onDismiss()
                         onOpenFloatingLyrics()
+                    }
+            )
+            ListItem(
+                headlineContent = { Text("设为系统默认播放器") },
+                supportingContent = { Text("检查默认状态并一键跳转系统设置，点击文件直接用聆影播放") },
+                leadingContent = { Icon(Icons.Rounded.AppSettingsAlt, contentDescription = null) },
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable {
+                        onDismiss()
+                        onOpenDefaultAppSettings()
                     }
             )
             ListItem(

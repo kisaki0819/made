@@ -35,47 +35,23 @@ class MediaRepository(
     private val lyricsDao = database.trackLyricsDao()
     private val historyDao = database.playHistoryDao()
 
-    val allAudio: Flow<List<MediaFile>> = combine(
-        mediaDao.observeAllAudio(),
-        historyDao.observeHistory()
-    ) { items, history ->
-        val historyMap = history.associateBy { it.mediaUri }
-        items.map { entity ->
-            val h = historyMap[entity.uri]
-            entity.toDomain(
-                lastPositionMs = h?.lastPositionMs ?: 0L,
-                lastPlayedAt = h?.lastPlayedAt ?: 0L
-            )
+    private fun Flow<List<com.example.data.local.ScannedMediaEntity>>.withHistory(): Flow<List<MediaFile>> =
+        combine(this, historyDao.observeHistory()) { items, history ->
+            val historyMap = history.associateBy { it.mediaUri }
+            items.map { entity ->
+                val h = historyMap[entity.uri]
+                entity.toDomain(
+                    lastPositionMs = h?.lastPositionMs ?: 0L,
+                    lastPlayedAt = h?.lastPlayedAt ?: 0L
+                )
+            }
         }
-    }
 
-    val allVideos: Flow<List<MediaFile>> = combine(
-        mediaDao.observeAllVideos(),
-        historyDao.observeHistory()
-    ) { items, history ->
-        val historyMap = history.associateBy { it.mediaUri }
-        items.map { entity ->
-            val h = historyMap[entity.uri]
-            entity.toDomain(
-                lastPositionMs = h?.lastPositionMs ?: 0L,
-                lastPlayedAt = h?.lastPlayedAt ?: 0L
-            )
-        }
-    }
+    val allAudio: Flow<List<MediaFile>> = mediaDao.observeAllAudio().withHistory()
 
-    val allMedia: Flow<List<MediaFile>> = combine(
-        mediaDao.observeAllMedia(),
-        historyDao.observeHistory()
-    ) { items, history ->
-        val historyMap = history.associateBy { it.mediaUri }
-        items.map { entity ->
-            val h = historyMap[entity.uri]
-            entity.toDomain(
-                lastPositionMs = h?.lastPositionMs ?: 0L,
-                lastPlayedAt = h?.lastPlayedAt ?: 0L
-            )
-        }
-    }
+    val allVideos: Flow<List<MediaFile>> = mediaDao.observeAllVideos().withHistory()
+
+    val allMedia: Flow<List<MediaFile>> = mediaDao.observeAllMedia().withHistory()
 
     val playlists: Flow<List<PlaylistSummary>> = playlistDao.observePlaylists().map { rows ->
         rows.map { row ->
@@ -114,19 +90,8 @@ class MediaRepository(
         links.groupBy({ it.mediaUri }, { it.categoryId }).mapValues { it.value.toSet() }
     }
 
-    fun observePlaylistItems(playlistId: Long): Flow<List<MediaFile>> = combine(
-        playlistDao.observePlaylistMedia(playlistId),
-        historyDao.observeHistory()
-    ) { items, history ->
-        val historyMap = history.associateBy { it.mediaUri }
-        items.map { entity ->
-            val h = historyMap[entity.uri]
-            entity.toDomain(
-                lastPositionMs = h?.lastPositionMs ?: 0L,
-                lastPlayedAt = h?.lastPlayedAt ?: 0L
-            )
-        }
-    }
+    fun observePlaylistItems(playlistId: Long): Flow<List<MediaFile>> =
+        playlistDao.observePlaylistMedia(playlistId).withHistory()
 
     suspend fun ensureBuiltInPlaylists() = withContext(Dispatchers.IO) {
         if (playlistDao.getFavoritePlaylist() == null) {
@@ -225,6 +190,9 @@ class MediaRepository(
         result
     }
 
+    suspend fun resolveExternalMedia(uri: Uri, explicitMimeType: String? = null): MediaFile? =
+        scanner.resolveExternalMedia(uri, explicitMimeType)
+
     // Playlist Management
     suspend fun createPlaylist(name: String, description: String = ""): Long = withContext(Dispatchers.IO) {
         playlistDao.insertPlaylist(
@@ -315,42 +283,28 @@ class MediaRepository(
         lyricsDao.getSavedLyricsUris().toSet()
     }
 
-    suspend fun getRawLyricsForTrack(mediaFile: MediaFile): String? = withContext(Dispatchers.IO) {
+    private suspend fun resolveLyricsContentAndOffset(mediaFile: MediaFile): Pair<String, Long>? {
         val saved = lyricsDao.getLyrics(mediaFile.uri)
-        if (saved != null && saved.lrcContent.isNotBlank()) return@withContext saved.lrcContent
-
+        if (saved != null && saved.lrcContent.isNotBlank()) {
+            return saved.lrcContent to saved.offsetMs
+        }
         val lrcUri = mediaFile.lrcUri
         if (!lrcUri.isNullOrBlank()) {
             val raw = LrcParser.readLrcFromUri(context, lrcUri)
-            if (!raw.isNullOrBlank()) return@withContext raw
+            if (!raw.isNullOrBlank()) return raw to 0L
         }
-
         val embedded = LrcParser.extractEmbeddedLyrics(context, mediaFile.uri)
-        if (!embedded.isNullOrBlank()) return@withContext embedded
+        if (!embedded.isNullOrBlank()) return embedded to 0L
+        return null
+    }
 
-        null
+    suspend fun getRawLyricsForTrack(mediaFile: MediaFile): String? = withContext(Dispatchers.IO) {
+        resolveLyricsContentAndOffset(mediaFile)?.first
     }
 
     suspend fun loadLyricsForTrack(mediaFile: MediaFile): ParsedLyrics = withContext(Dispatchers.IO) {
-        val saved = lyricsDao.getLyrics(mediaFile.uri)
-        if (saved != null && saved.lrcContent.isNotBlank()) {
-            return@withContext LrcParser.parse(saved.lrcContent, saved.offsetMs)
-        }
-
-        val lrcUri = mediaFile.lrcUri
-        if (!lrcUri.isNullOrBlank()) {
-            val raw = LrcParser.readLrcFromUri(context, lrcUri)
-            if (!raw.isNullOrBlank()) {
-                return@withContext LrcParser.parse(raw, 0L)
-            }
-        }
-
-        val embedded = LrcParser.extractEmbeddedLyrics(context, mediaFile.uri)
-        if (!embedded.isNullOrBlank()) {
-            return@withContext LrcParser.parse(embedded, 0L)
-        }
-
-        ParsedLyrics()
+        val pair = resolveLyricsContentAndOffset(mediaFile) ?: return@withContext ParsedLyrics()
+        LrcParser.parse(pair.first, pair.second)
     }
 
     suspend fun importLrcFileForTrack(mediaUri: String, lrcFileUri: Uri): ParsedLyrics = withContext(Dispatchers.IO) {

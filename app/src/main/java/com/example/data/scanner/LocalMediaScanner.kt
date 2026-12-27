@@ -410,6 +410,42 @@ class LocalMediaScanner(private val context: Context) {
         ScanBatchResult(audio, video, 0)
     }
 
+    suspend fun resolveExternalMedia(
+        uri: Uri,
+        explicitMimeType: String? = null
+    ): com.example.model.MediaFile? = withContext(Dispatchers.IO) {
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "content" && scheme != "file") return@withContext null
+
+        val resolvedMime = explicitMimeType?.takeIf { it.isNotBlank() && it != "*/*" }
+            ?: runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+        val mime = resolvedMime.lowercase()
+        val name = queryDisplayName(uri)
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: "外部媒体"
+        val ext = name.substringAfterLast('.', "").lowercase()
+
+        val isVideo = mime.startsWith("video/") || ext in VIDEO_EXTENSIONS
+        val isAudio = !isVideo && (
+            mime.startsWith("audio/") ||
+                mime in setOf("application/ogg", "application/x-ogg", "application/flac") ||
+                ext in AUDIO_EXTENSIONS
+            )
+        if (!isVideo && !isAudio) return@withContext null
+
+        val kind = if (isVideo) MediaKind.VIDEO else MediaKind.AUDIO
+        val entity = extractEntityFromUri(
+            uri = uri,
+            displayName = name,
+            sizeBytes = querySize(uri),
+            mimeType = mime.ifBlank { if (isVideo) "video/*" else "audio/*" },
+            folderName = "外部打开",
+            kind = kind,
+            lrcUri = null
+        ).copy(source = "EXTERNAL")
+        entity.toDomain()
+    }
+
     private fun extractEntityFromDocument(
         doc: DocumentFile,
         folderName: String,

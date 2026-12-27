@@ -111,6 +111,17 @@ fun PlaylistsScreen(
         showRecentDetail = false
     }
 
+    fun playMediaFromList(list: List<MediaFile>, idx: Int) {
+        val clicked = list.getOrNull(idx) ?: return
+        if (clicked.kind == MediaKind.VIDEO) {
+            val vids = list.filter { it.kind == MediaKind.VIDEO }
+            onPlayVideoList(vids, vids.indexOfFirst { it.uri == clicked.uri }.coerceAtLeast(0))
+        } else {
+            val auds = list.filter { it.kind == MediaKind.AUDIO }
+            onPlayAudioList(auds, auds.indexOfFirst { it.uri == clicked.uri }.coerceAtLeast(0))
+        }
+    }
+
     if (showRecentDetail) {
         PlaylistItemsDetailView(
             title = "最近播放",
@@ -121,16 +132,7 @@ fun PlaylistsScreen(
             onAddMediaClick = {},
             onRemoveItem = {},
             onMoveItem = { _, _ -> },
-            onPlayItem = { list, idx ->
-                val clicked = list[idx]
-                if (clicked.kind == MediaKind.VIDEO) {
-                    val vids = list.filter { it.kind == MediaKind.VIDEO }
-                    onPlayVideoList(vids, vids.indexOfFirst { it.uri == clicked.uri }.coerceAtLeast(0))
-                } else {
-                    val auds = list.filter { it.kind == MediaKind.AUDIO }
-                    onPlayAudioList(auds, auds.indexOfFirst { it.uri == clicked.uri }.coerceAtLeast(0))
-                }
-            },
+            onPlayItem = ::playMediaFromList,
             modifier = modifier
         )
         return
@@ -150,16 +152,7 @@ fun PlaylistsScreen(
             onAddMediaClick = { showAddMediaPickerFor = currentDetail },
             onRemoveItem = { media -> onRemoveItemFromPlaylist(currentDetail.id, media.uri) },
             onMoveItem = { from, to -> onMovePlaylistItem(currentDetail.id, items, from, to) },
-            onPlayItem = { list, idx ->
-                val clicked = list[idx]
-                if (clicked.kind == MediaKind.VIDEO) {
-                    val vids = list.filter { it.kind == MediaKind.VIDEO }
-                    onPlayVideoList(vids, vids.indexOfFirst { it.uri == clicked.uri }.coerceAtLeast(0))
-                } else {
-                    val auds = list.filter { it.kind == MediaKind.AUDIO }
-                    onPlayAudioList(auds, auds.indexOfFirst { it.uri == clicked.uri }.coerceAtLeast(0))
-                }
-            },
+            onPlayItem = ::playMediaFromList,
             modifier = modifier
         )
     } else {

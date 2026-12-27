@@ -176,8 +176,9 @@ fun VideoPlayerScreen(
                         .setUri(Uri.parse(v.uri))
                         .build()
                 }
-                val startPos = videos.getOrNull(startIndex)?.lastPositionMs ?: 0L
-                val resumePos = if (startPos > 5000L && startPos < (videos.getOrNull(startIndex)?.durationMs ?: 0L) - 5000L) {
+                val initialVideo = videos.getOrNull(currentIndex)
+                val startPos = initialVideo?.lastPositionMs ?: 0L
+                val resumePos = if (startPos > 5000L && startPos < (initialVideo?.durationMs ?: 0L) - 5000L) {
                     startPos
                 } else 0L
                 setMediaItems(mediaItems, currentIndex, resumePos)
@@ -193,7 +194,9 @@ fun VideoPlayerScreen(
         if (!savedOnExit) {
             savedOnExit = true
             val activeVid = videos.getOrNull(exoPlayer.currentMediaItemIndex) ?: latestVideo
-            activeVid?.let { onSaveProgress(it.uri, exoPlayer.currentPosition.coerceAtLeast(0L)) }
+            if (activeVid != null && activeVid.source != "EXTERNAL") {
+                onSaveProgress(activeVid.uri, exoPlayer.currentPosition.coerceAtLeast(0L))
+            }
         }
     }
 
@@ -241,7 +244,10 @@ fun VideoPlayerScreen(
                 val idx = exoPlayer.currentMediaItemIndex
                 if (idx in videos.indices) {
                     currentIndex = idx
-                    onRecordStarted(videos[idx].uri)
+                    val vid = videos[idx]
+                    if (vid.source != "EXTERNAL") {
+                        onRecordStarted(vid.uri)
+                    }
                 }
             }
 

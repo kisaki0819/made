@@ -94,6 +94,13 @@ import com.example.viewmodel.MainViewModel
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.ui.components.DefaultAppSettingsSheet
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 @Serializable
 data object MusicRoute
 
@@ -105,15 +112,35 @@ data object PlaylistsRoute
 
 private data class VideoPlaybackRequest(
     val videos: List<MediaFile>,
-    val startIndex: Int
+    val startIndex: Int,
+    val requestId: Long = System.nanoTime()
+)
+
+private data class ExternalMediaIntent(
+    val uri: Uri,
+    val mimeType: String?,
+    val id: Long = System.nanoTime()
+)
+
+private data class TopLevelNavItem(
+    val route: Any,
+    val label: String,
+    val tag: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val isSelected: (androidx.navigation.NavDestination?) -> Boolean
 )
 
 class MainActivity : ComponentActivity() {
     private var highRefreshRateEnabled: Boolean = true
+    private val _pendingExternalMedia = MutableStateFlow<ExternalMediaIntent?>(null)
+    private val pendingExternalMedia: StateFlow<ExternalMediaIntent?> = _pendingExternalMedia.asStateFlow()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        dispatchExternalMediaIntent(intent)
+
         val appContainer = (application as LingYingApplication).container
         val maxRefreshRateHz = detectMaxSupportedRefreshRateHz(this)
         applyHighRefreshRateToWindow(this, window, true)
@@ -123,6 +150,7 @@ class MainActivity : ComponentActivity() {
             )
             val customization by viewModel.uiCustomization.collectAsStateWithLifecycle()
             val wantHighRefresh = customization.refreshRateMode == RefreshRateMode.HIGH_120HZ
+            val externalIntent by pendingExternalMedia.collectAsStateWithLifecycle()
 
             // Keep Activity window locked to maximum refresh rate (120Hz/144Hz) globally
             LaunchedEffect(wantHighRefresh) {
@@ -139,6 +167,12 @@ class MainActivity : ComponentActivity() {
                         LingYingAppShell(
                             viewModel = viewModel,
                             maxSupportedRefreshRateHz = maxRefreshRateHz,
+                            pendingExternalMedia = externalIntent,
+                            onExternalMediaConsumed = { consumedId ->
+                                if (_pendingExternalMedia.value?.id == consumedId) {
+                                    _pendingExternalMedia.value = null
+                                }
+                            },
                             onReapplyRefreshRate = {
                                 applyHighRefreshRateToWindow(this@MainActivity, window, highRefreshRateEnabled)
                             }
@@ -147,6 +181,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dispatchExternalMediaIntent(intent)
+    }
+
+    private fun dispatchExternalMediaIntent(incoming: Intent?) {
+        if (incoming?.action != Intent.ACTION_VIEW) return
+        val dataUri = incoming.data ?: return
+        _pendingExternalMedia.value = ExternalMediaIntent(
+            uri = dataUri,
+            mimeType = incoming.type
+        )
     }
 
     override fun onResume() {
@@ -179,6 +228,8 @@ private fun detectMaxSupportedRefreshRateHz(context: Context): Int {
 private fun LingYingAppShell(
     viewModel: MainViewModel,
     maxSupportedRefreshRateHz: Int,
+    pendingExternalMedia: ExternalMediaIntent?,
+    onExternalMediaConsumed: (Long) -> Unit,
     onReapplyRefreshRate: () -> Unit
 ) {
     val context = LocalContext.current
@@ -194,7 +245,8 @@ private fun LingYingAppShell(
     val autoBatchProgress by viewModel.autoBatchProgress.collectAsStateWithLifecycle()
 
     val filterShortAudio by viewModel.filterShortAudio.collectAsStateWithLifecycle()
-    val videoGridMode by viewModel.videoGridMode.collectAsStateWithLifecycle()
+    val musicViewMode by viewModel.musicViewMode.collectAsStateWithLifecycle()
+    val videoViewMode by viewModel.videoViewMode.collectAsStateWithLifecycle()
     val audioSortOrder by viewModel.audioSortOrder.collectAsStateWithLifecycle()
     val videoSortOrder by viewModel.videoSortOrder.collectAsStateWithLifecycle()
 
@@ -230,6 +282,7 @@ private fun LingYingAppShell(
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var showFloatingLyricsSheet by remember { mutableStateOf(false) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
+    var showDefaultAppSheet by remember { mutableStateOf(false) }
     var showGlobalAutoLyricsSheet by remember { mutableStateOf(false) }
     var recognizeLyricsTarget by remember { mutableStateOf<MediaFile?>(null) }
     var recognizeInitialTab by remember { mutableStateOf(0) }
@@ -328,21 +381,42 @@ private fun LingYingAppShell(
         }
     }
 
-    val videoReq = activeVideoRequest
-    if (videoReq != null) {
-        VideoPlayerScreen(
-            videos = videoReq.videos,
-            startIndex = videoReq.startIndex,
-            sleepTimer = playbackState.sleepTimer,
-            onRegisterSleepCallback = { cb -> viewModel.coordinator.registerVideoSleepStopCallback(cb) },
-            onOpenSleepTimerSheet = { showSleepTimerSheet = true },
-            onSaveProgress = { uri, pos -> viewModel.saveVideoProgress(uri, pos) },
-            onRecordStarted = { uri -> viewModel.recordMediaStarted(uri) },
-            onClose = {
+    LaunchedEffect(pendingExternalMedia?.id) {
+        val ext = pendingExternalMedia ?: return@LaunchedEffect
+        onExternalMediaConsumed(ext.id)
+        viewModel.openExternalMedia(
+            uri = ext.uri,
+            mimeType = ext.mimeType,
+            onPlayExternalAudio = { list, idx ->
                 activeVideoRequest = null
-                onReapplyRefreshRate()
+                viewModel.playAudioTrack(list, idx)
+                showFullMusicPlayer = true
+            },
+            onPlayExternalVideo = { list, idx ->
+                showFullMusicPlayer = false
+                viewModel.coordinator.pauseForVideo()
+                activeVideoRequest = VideoPlaybackRequest(list, idx)
             }
         )
+    }
+
+    val videoReq = activeVideoRequest
+    if (videoReq != null) {
+        key(videoReq.requestId) {
+            VideoPlayerScreen(
+                videos = videoReq.videos,
+                startIndex = videoReq.startIndex,
+                sleepTimer = playbackState.sleepTimer,
+                onRegisterSleepCallback = { cb -> viewModel.coordinator.registerVideoSleepStopCallback(cb) },
+                onOpenSleepTimerSheet = { showSleepTimerSheet = true },
+                onSaveProgress = { uri, pos -> viewModel.saveVideoProgress(uri, pos) },
+                onRecordStarted = { uri -> viewModel.recordMediaStarted(uri) },
+                onClose = {
+                    activeVideoRequest = null
+                    onReapplyRefreshRate()
+                }
+            )
+        }
     } else if (showFullMusicPlayer && playbackState.currentTrack != null) {
         ImmersiveMusicPlayerScreen(
             playbackState = playbackState,
@@ -409,6 +483,35 @@ private fun LingYingAppShell(
             }
         }
 
+        val navItems = remember {
+            listOf(
+                TopLevelNavItem(
+                    route = MusicRoute,
+                    label = "音乐",
+                    tag = "nav_tab_music",
+                    selectedIcon = Icons.Filled.LibraryMusic,
+                    unselectedIcon = Icons.Outlined.LibraryMusic,
+                    isSelected = { it?.hasRoute<MusicRoute>() == true }
+                ),
+                TopLevelNavItem(
+                    route = VideoRoute,
+                    label = "视频",
+                    tag = "nav_tab_video",
+                    selectedIcon = Icons.Filled.VideoLibrary,
+                    unselectedIcon = Icons.Outlined.VideoLibrary,
+                    isSelected = { it?.hasRoute<VideoRoute>() == true }
+                ),
+                TopLevelNavItem(
+                    route = PlaylistsRoute,
+                    label = "列表",
+                    tag = "nav_tab_playlists",
+                    selectedIcon = Icons.AutoMirrored.Filled.QueueMusic,
+                    unselectedIcon = Icons.AutoMirrored.Outlined.QueueMusic,
+                    isSelected = { it?.hasRoute<PlaylistsRoute>() == true }
+                )
+            )
+        }
+
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavigationRail = maxWidth >= 600.dp
 
@@ -418,45 +521,21 @@ private fun LingYingAppShell(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxHeight()
                     ) {
-                        NavigationRailItem(
-                            selected = currentDestination?.hasRoute<MusicRoute>() == true,
-                            onClick = { navigateTopLevel(MusicRoute) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentDestination?.hasRoute<MusicRoute>() == true)
-                                        Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic,
-                                    contentDescription = "音乐"
-                                )
-                            },
-                            label = { Text("音乐") },
-                            modifier = Modifier.testTag("nav_tab_music")
-                        )
-                        NavigationRailItem(
-                            selected = currentDestination?.hasRoute<VideoRoute>() == true,
-                            onClick = { navigateTopLevel(VideoRoute) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentDestination?.hasRoute<VideoRoute>() == true)
-                                        Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary,
-                                    contentDescription = "视频"
-                                )
-                            },
-                            label = { Text("视频") },
-                            modifier = Modifier.testTag("nav_tab_video")
-                        )
-                        NavigationRailItem(
-                            selected = currentDestination?.hasRoute<PlaylistsRoute>() == true,
-                            onClick = { navigateTopLevel(PlaylistsRoute) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentDestination?.hasRoute<PlaylistsRoute>() == true)
-                                        Icons.AutoMirrored.Filled.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
-                                    contentDescription = "列表"
-                                )
-                            },
-                            label = { Text("列表") },
-                            modifier = Modifier.testTag("nav_tab_playlists")
-                        )
+                        navItems.forEach { item ->
+                            val selected = item.isSelected(currentDestination)
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTopLevel(item.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = item.label
+                                    )
+                                },
+                                label = { Text(item.label) },
+                                modifier = Modifier.testTag(item.tag)
+                            )
+                        }
                     }
                 }
 
@@ -478,45 +557,21 @@ private fun LingYingAppShell(
                                     NavigationBar(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                     ) {
-                                        NavigationBarItem(
-                                            selected = currentDestination?.hasRoute<MusicRoute>() == true,
-                                            onClick = { navigateTopLevel(MusicRoute) },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (currentDestination?.hasRoute<MusicRoute>() == true)
-                                                        Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic,
-                                                    contentDescription = "音乐"
-                                                )
-                                            },
-                                            label = { Text("音乐") },
-                                            modifier = Modifier.testTag("nav_tab_music")
-                                        )
-                                        NavigationBarItem(
-                                            selected = currentDestination?.hasRoute<VideoRoute>() == true,
-                                            onClick = { navigateTopLevel(VideoRoute) },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (currentDestination?.hasRoute<VideoRoute>() == true)
-                                                        Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary,
-                                                    contentDescription = "视频"
-                                                )
-                                            },
-                                            label = { Text("视频") },
-                                            modifier = Modifier.testTag("nav_tab_video")
-                                        )
-                                        NavigationBarItem(
-                                            selected = currentDestination?.hasRoute<PlaylistsRoute>() == true,
-                                            onClick = { navigateTopLevel(PlaylistsRoute) },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (currentDestination?.hasRoute<PlaylistsRoute>() == true)
-                                                        Icons.AutoMirrored.Filled.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
-                                                    contentDescription = "列表"
-                                                )
-                                            },
-                                            label = { Text("列表") },
-                                            modifier = Modifier.testTag("nav_tab_playlists")
-                                        )
+                                        navItems.forEach { item ->
+                                            val selected = item.isSelected(currentDestination)
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = { navigateTopLevel(item.route) },
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                        contentDescription = item.label
+                                                    )
+                                                },
+                                                label = { Text(item.label) },
+                                                modifier = Modifier.testTag(item.tag)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -541,6 +596,7 @@ private fun LingYingAppShell(
                                     selectedGroupKey = selectedMusicGroup,
                                     searchQuery = musicSearch,
                                     sortOrder = audioSortOrder,
+                                    viewMode = musicViewMode,
                                     customization = customization,
                                     currentPlayingUri = playbackState.currentTrack?.uri,
                                     isPlaying = playbackState.isPlaying,
@@ -552,6 +608,7 @@ private fun LingYingAppShell(
                                     onSelectGroup = viewModel::selectMusicGroup,
                                     onSearchChange = viewModel::updateMusicSearch,
                                     onSortChange = viewModel::setAudioSortOrder,
+                                    onViewModeChange = viewModel::setMusicViewMode,
                                     onPlayTrack = { list, idx ->
                                         viewModel.playAudioTrack(list, idx)
                                         showFullMusicPlayer = true
@@ -588,6 +645,7 @@ private fun LingYingAppShell(
                                         hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
                                         showFloatingLyricsSheet = true
                                     },
+                                    onOpenDefaultAppSettings = { showDefaultAppSheet = true },
                                     onOpenSettings = { showAppearanceSheet = true }
                                 )
                             }
@@ -600,7 +658,7 @@ private fun LingYingAppShell(
                                     selectedGroupKey = selectedVideoGroup,
                                     searchQuery = videoSearch,
                                     sortOrder = videoSortOrder,
-                                    isGridMode = videoGridMode,
+                                    viewMode = videoViewMode,
                                     customization = customization,
                                     hasMediaPermission = hasMediaPermission,
                                     onRequestPermission = { requestRequiredMediaPermissions() },
@@ -608,7 +666,7 @@ private fun LingYingAppShell(
                                     onSelectGroup = viewModel::selectVideoGroup,
                                     onSearchChange = viewModel::updateVideoSearch,
                                     onSortChange = viewModel::setVideoSortOrder,
-                                    onToggleGridMode = viewModel::toggleVideoGridMode,
+                                    onViewModeChange = viewModel::setVideoViewMode,
                                     onPlayVideo = { list, idx ->
                                         viewModel.coordinator.pauseForVideo()
                                         activeVideoRequest = VideoPlaybackRequest(list, idx)
@@ -616,6 +674,7 @@ private fun LingYingAppShell(
                                     onAddToPlaylist = { addToPlaylistTarget = it },
                                     onShowDetails = { mediaSpecsTarget = it },
                                     onOpenScanSheet = { showScanSheet = true },
+                                    onOpenDefaultAppSettings = { showDefaultAppSheet = true },
                                     onOpenSettings = { showAppearanceSheet = true }
                                 )
                             }
@@ -752,7 +811,15 @@ private fun LingYingAppShell(
                 showFloatingLyricsSheet = true
             },
             onOpenScan = { showScanSheet = true },
+            onOpenDefaultAppSettings = { showDefaultAppSheet = true },
             onDismiss = { showAppearanceSheet = false }
+        )
+    }
+
+    if (showDefaultAppSheet) {
+        DefaultAppSettingsSheet(
+            onEmitMessage = viewModel::emitMessage,
+            onDismiss = { showDefaultAppSheet = false }
         )
     }
 

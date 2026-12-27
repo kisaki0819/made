@@ -43,6 +43,20 @@ enum class VideoResizeMode(val label: String) {
     FILL("拉伸铺满")
 }
 
+enum class MusicViewMode(val label: String, val desc: String) {
+    LIST("经典列表", "封面、音质标签与歌手信息一目了然"),
+    COMPACT("极简紧凑", "同屏展示更多歌曲，适合长歌单快速浏览"),
+    GRID("封面网格", "双列专辑大图卡片，视觉感更强"),
+    GALLERY("沉浸画廊", "宽幅大封面与参数卡片，黑胶典藏观感")
+}
+
+enum class VideoViewMode(val label: String, val desc: String) {
+    GRID_2COL("双列网格", "经典双列 16:10 缩略图与原画角标"),
+    LIST("详情列表", "左侧缩略图配右侧画质、大小与目录详情"),
+    CINEMA_LARGE("影院大图", "全宽 16:9 宽幅海报卡，影院级浏览体验"),
+    COMPACT_GRID("三列紧凑", "高密度三列缩略图，快速翻找海量视频")
+}
+
 enum class ThemeMode(val label: String, val desc: String) {
     SYSTEM("跟随系统", "自动随手机昼夜模式切换"),
     DARK("深邃暗黑", "低眩光深空灰蓝护眼背景"),

@@ -14,13 +14,16 @@ import com.example.model.LyricsApiConfig
 import com.example.model.LyricsCandidate
 import com.example.model.LyricsRecognitionUiState
 import com.example.model.MediaFile
+import com.example.model.MediaKind
 import com.example.model.MusicCategory
+import com.example.model.MusicViewMode
 import com.example.model.PlaylistSummary
 import com.example.model.ScanProgressState
 import com.example.model.SortOrder
 import com.example.model.TranslationConfig
 import com.example.model.UiCustomizationConfig
 import com.example.model.VideoCategory
+import com.example.model.VideoViewMode
 import com.example.player.AudioPlaybackUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,8 +86,11 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val filterShortAudio: StateFlow<Boolean> = preferences.filterShortAudio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    val videoGridMode: StateFlow<Boolean> = preferences.videoGridMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val musicViewMode: StateFlow<MusicViewMode> = preferences.musicViewMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicViewMode.LIST)
+
+    val videoViewMode: StateFlow<VideoViewMode> = preferences.videoViewMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), VideoViewMode.GRID_2COL)
 
     val audioSortOrder: StateFlow<SortOrder> = preferences.audioSortOrder
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SortOrder.DATE_DESC)
@@ -362,8 +368,43 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { preferences.setVideoSortOrder(order) }
     }
 
-    fun toggleVideoGridMode() {
-        viewModelScope.launch { preferences.setVideoGridMode(!videoGridMode.value) }
+    fun setMusicViewMode(mode: MusicViewMode) {
+        viewModelScope.launch { preferences.setMusicViewMode(mode) }
+    }
+
+    fun setVideoViewMode(mode: VideoViewMode) {
+        viewModelScope.launch { preferences.setVideoViewMode(mode) }
+    }
+
+    fun openExternalMedia(
+        uri: Uri,
+        mimeType: String?,
+        onPlayExternalAudio: (List<MediaFile>, Int) -> Unit,
+        onPlayExternalVideo: (List<MediaFile>, Int) -> Unit
+    ) {
+        viewModelScope.launch {
+            val uriStr = uri.toString()
+            val matchedAudioIdx = allAudio.value.indexOfFirst { it.uri == uriStr }
+            if (matchedAudioIdx >= 0) {
+                onPlayExternalAudio(allAudio.value, matchedAudioIdx)
+                return@launch
+            }
+            val matchedVideoIdx = allVideos.value.indexOfFirst { it.uri == uriStr }
+            if (matchedVideoIdx >= 0) {
+                onPlayExternalVideo(allVideos.value, matchedVideoIdx)
+                return@launch
+            }
+            val external = repository.resolveExternalMedia(uri, mimeType)
+            if (external == null) {
+                _messages.tryEmit("暂不支持打开此文件格式")
+                return@launch
+            }
+            if (external.kind == MediaKind.VIDEO) {
+                onPlayExternalVideo(listOf(external), 0)
+            } else {
+                onPlayExternalAudio(listOf(external), 0)
+            }
+        }
     }
 
     fun updateUiCustomization(transform: (UiCustomizationConfig) -> UiCustomizationConfig) {

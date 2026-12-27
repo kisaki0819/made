@@ -79,6 +79,7 @@ class PlaybackCoordinator(
     val floatingConfig: StateFlow<FloatingLyricsConfig> = _floatingConfig.asStateFlow()
 
     private var mediaController: MediaController? = null
+    private var isConnecting: Boolean = false
     private var pendingPlayRequest: Pair<List<MediaFile>, Int>? = null
     private var sleepTimerJob: Job? = null
     private var positionTickerJob: Job? = null
@@ -102,11 +103,13 @@ class PlaybackCoordinator(
     }
 
     fun ensureConnected() {
-        if (mediaController != null) return
+        if (mediaController != null || isConnecting) return
+        isConnecting = true
         val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, sessionToken).buildAsync()
         future.addListener(
             {
+                isConnecting = false
                 runCatching {
                     val controller = future.get()
                     mediaController = controller
@@ -157,8 +160,10 @@ class PlaybackCoordinator(
         controller.prepare()
         controller.play()
 
-        scope.launch(Dispatchers.IO) {
-            repository.recordPlayStarted(tracks[safeIdx].uri)
+        if (tracks[safeIdx].source != "EXTERNAL") {
+            scope.launch(Dispatchers.IO) {
+                repository.recordPlayStarted(tracks[safeIdx].uri)
+            }
         }
     }
 
@@ -203,7 +208,14 @@ class PlaybackCoordinator(
             wasCurrent -> index.coerceIn(0, currentQueue.lastIndex)
             else -> _state.value.currentIndex.coerceIn(0, currentQueue.lastIndex)
         }
-        _state.update { it.copy(queue = currentQueue, currentIndex = nextIndex) }
+        _state.update {
+            it.copy(
+                queue = currentQueue,
+                currentIndex = nextIndex,
+                positionMs = if (wasCurrent) 0L else it.positionMs,
+                durationMs = if (wasCurrent) currentQueue[nextIndex].durationMs else it.durationMs
+            )
+        }
         mediaController?.let { controller ->
             if (index < controller.mediaItemCount) {
                 controller.removeMediaItem(index)

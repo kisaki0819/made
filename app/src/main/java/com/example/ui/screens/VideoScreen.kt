@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,12 +22,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.AppSettingsAlt
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,6 +81,7 @@ import com.example.model.MediaFile
 import com.example.model.SortOrder
 import com.example.model.UiCustomizationConfig
 import com.example.model.VideoCategory
+import com.example.model.VideoViewMode
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.theme.TechMonoFontFamily
@@ -91,7 +96,7 @@ fun VideoScreen(
     selectedGroupKey: String?,
     searchQuery: String,
     sortOrder: SortOrder,
-    isGridMode: Boolean,
+    viewMode: VideoViewMode,
     customization: UiCustomizationConfig = UiCustomizationConfig(),
     hasMediaPermission: Boolean,
     onRequestPermission: () -> Unit,
@@ -99,16 +104,18 @@ fun VideoScreen(
     onSelectGroup: (String?) -> Unit,
     onSearchChange: (String) -> Unit,
     onSortChange: (SortOrder) -> Unit,
-    onToggleGridMode: () -> Unit,
+    onViewModeChange: (VideoViewMode) -> Unit,
     onPlayVideo: (List<MediaFile>, Int) -> Unit,
     onAddToPlaylist: (MediaFile) -> Unit,
     onShowDetails: (MediaFile) -> Unit,
     onOpenScanSheet: () -> Unit,
+    onOpenDefaultAppSettings: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showSearch by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showViewMenu by remember { mutableStateOf(false) }
 
     val activeGroup = remember(groups, selectedGroupKey) {
         if (selectedGroupKey == null) null else groups.firstOrNull { it.key == selectedGroupKey }
@@ -169,14 +176,56 @@ fun VideoScreen(
                         contentDescription = "搜索视频"
                     )
                 }
-                IconButton(
-                    onClick = onToggleGridMode,
-                    modifier = Modifier.testTag("video_layout_toggle")
-                ) {
-                    Icon(
-                        imageVector = if (isGridMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                        contentDescription = "切换网格或列表视图"
-                    )
+                Box {
+                    IconButton(
+                        onClick = { showViewMenu = true },
+                        modifier = Modifier.testTag("video_layout_toggle")
+                    ) {
+                        Icon(
+                            imageVector = videoViewModeIcon(viewMode),
+                            contentDescription = "切换视频视图"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showViewMenu,
+                        onDismissRequest = { showViewMenu = false }
+                    ) {
+                        VideoViewMode.entries.forEach { mode ->
+                            val selected = mode == viewMode
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = mode.label,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                        Text(
+                                            text = mode.desc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = videoViewModeIcon(mode),
+                                        contentDescription = null,
+                                        tint = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = "已选中", tint = MaterialTheme.colorScheme.primary) }
+                                } else null,
+                                onClick = {
+                                    onViewModeChange(mode)
+                                    showViewMenu = false
+                                }
+                            )
+                        }
+                    }
                 }
                 IconButton(
                     onClick = onOpenScanSheet,
@@ -186,7 +235,7 @@ fun VideoScreen(
                 }
                 Box {
                     IconButton(onClick = { showSortMenu = true }) {
-                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "视频排序")
+                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "视频排序与设置")
                     }
                     DropdownMenu(
                         expanded = showSortMenu,
@@ -208,7 +257,15 @@ fun VideoScreen(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("外观与偏好设置") },
+                            text = { Text("设为默认播放器") },
+                            leadingIcon = { Icon(Icons.Rounded.AppSettingsAlt, contentDescription = null) },
+                            onClick = {
+                                showSortMenu = false
+                                onOpenDefaultAppSettings()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("外观工坊与 120Hz") },
                             leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
                             onClick = {
                                 showSortMenu = false
@@ -270,36 +327,50 @@ fun VideoScreen(
                 }
             }
 
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item(key = "vid_quick_scan") {
-                    FeatureShortcutPill(
-                        icon = Icons.Rounded.Radar,
-                        title = "扫描视频",
-                        caption = "索引本地4K原画",
-                        cardStyle = customization.cardSurfaceStyle,
-                        onClick = onOpenScanSheet
-                    )
-                }
-                item(key = "vid_quick_layout") {
-                    FeatureShortcutPill(
-                        icon = if (isGridMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                        title = if (isGridMode) "列表视图" else "网格视图",
-                        caption = "切换视频排版样式",
-                        cardStyle = customization.cardSurfaceStyle,
-                        onClick = onToggleGridMode
-                    )
-                }
-                item(key = "vid_quick_theme") {
-                    FeatureShortcutPill(
-                        icon = Icons.Rounded.Palette,
-                        title = "外观工坊",
-                        caption = "套装·材质·120Hz",
-                        cardStyle = customization.cardSurfaceStyle,
-                        onClick = onOpenSettings
-                    )
+            if (customization.showQuickShortcutDeck) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item(key = "vid_quick_layout") {
+                        FeatureShortcutPill(
+                            icon = videoViewModeIcon(viewMode),
+                            title = viewMode.label,
+                            caption = "点击切换 4 种视图",
+                            cardStyle = customization.cardSurfaceStyle,
+                            onClick = {
+                                val all = VideoViewMode.entries
+                                onViewModeChange(all[(all.indexOf(viewMode) + 1) % all.size])
+                            }
+                        )
+                    }
+                    item(key = "vid_quick_default") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.AppSettingsAlt,
+                            title = "默认播放器",
+                            caption = "设为系统默认视频",
+                            cardStyle = customization.cardSurfaceStyle,
+                            onClick = onOpenDefaultAppSettings
+                        )
+                    }
+                    item(key = "vid_quick_scan") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.Radar,
+                            title = "扫描视频",
+                            caption = "索引本地 4K 原画",
+                            cardStyle = customization.cardSurfaceStyle,
+                            onClick = onOpenScanSheet
+                        )
+                    }
+                    item(key = "vid_quick_theme") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.Palette,
+                            title = "外观工坊",
+                            caption = "套装·材质·120Hz",
+                            cardStyle = customization.cardSurfaceStyle,
+                            onClick = onOpenSettings
+                        )
+                    }
                 }
             }
         }
@@ -340,49 +411,237 @@ fun VideoScreen(
                         )
                     }
                 }
-            } else if (isGridMode) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 172.dp),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    itemsIndexed(
-                        items = displayedVideos,
-                        key = { _, item -> item.uri },
-                        contentType = { _, _ -> "video_grid" }
-                    ) { index, video ->
-                        VideoGridCard(
-                            video = video,
-                            cardStyle = customization.cardSurfaceStyle,
-                            onClick = { onPlayVideo(displayedVideos, index) },
-                            onAddToPlaylist = { onAddToPlaylist(video) },
-                            onShowDetails = { onShowDetails(video) }
-                        )
-                    }
-                }
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    itemsIndexed(
-                        items = displayedVideos,
-                        key = { _, item -> item.uri },
-                        contentType = { _, _ -> "video_list" }
-                    ) { index, video ->
-                        VideoListRow(
-                            video = video,
-                            cardStyle = customization.cardSurfaceStyle,
-                            onClick = { onPlayVideo(displayedVideos, index) },
-                            onAddToPlaylist = { onAddToPlaylist(video) },
-                            onShowDetails = { onShowDetails(video) }
-                        )
+                when (viewMode) {
+                    VideoViewMode.GRID_2COL -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 172.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(
+                            items = displayedVideos,
+                            key = { _, item -> item.uri },
+                            contentType = { _, _ -> "video_grid_2col" }
+                        ) { index, video ->
+                            VideoGridCard(
+                                video = video,
+                                cardStyle = customization.cardSurfaceStyle,
+                                showQualityBadges = customization.showQualityBadges,
+                                onClick = { onPlayVideo(displayedVideos, index) },
+                                onAddToPlaylist = { onAddToPlaylist(video) },
+                                onShowDetails = { onShowDetails(video) }
+                            )
+                        }
+                    }
+
+                    VideoViewMode.COMPACT_GRID -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 112.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 108.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(
+                            items = displayedVideos,
+                            key = { _, item -> item.uri },
+                            contentType = { _, _ -> "video_compact_grid" }
+                        ) { index, video ->
+                            VideoCompactGridTile(
+                                video = video,
+                                cardStyle = customization.cardSurfaceStyle,
+                                showQualityBadges = customization.showQualityBadges,
+                                onClick = { onPlayVideo(displayedVideos, index) }
+                            )
+                        }
+                    }
+
+                    VideoViewMode.CINEMA_LARGE -> LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(
+                            items = displayedVideos,
+                            key = { _, item -> item.uri },
+                            contentType = { _, _ -> "video_cinema" }
+                        ) { index, video ->
+                            VideoCinemaCard(
+                                video = video,
+                                cardStyle = customization.cardSurfaceStyle,
+                                showQualityBadges = customization.showQualityBadges,
+                                onClick = { onPlayVideo(displayedVideos, index) },
+                                onAddToPlaylist = { onAddToPlaylist(video) },
+                                onShowDetails = { onShowDetails(video) }
+                            )
+                        }
+                    }
+
+                    VideoViewMode.LIST -> LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(
+                            items = displayedVideos,
+                            key = { _, item -> item.uri },
+                            contentType = { _, _ -> "video_list" }
+                        ) { index, video ->
+                            VideoListRow(
+                                video = video,
+                                cardStyle = customization.cardSurfaceStyle,
+                                showQualityBadges = customization.showQualityBadges,
+                                onClick = { onPlayVideo(displayedVideos, index) },
+                                onAddToPlaylist = { onAddToPlaylist(video) },
+                                onShowDetails = { onShowDetails(video) }
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+private fun videoViewModeIcon(mode: VideoViewMode) = when (mode) {
+    VideoViewMode.GRID_2COL -> Icons.Rounded.GridView
+    VideoViewMode.LIST -> Icons.AutoMirrored.Rounded.ViewList
+    VideoViewMode.CINEMA_LARGE -> Icons.Rounded.ViewAgenda
+    VideoViewMode.COMPACT_GRID -> Icons.Rounded.Apps
+}
+
+@Composable
+private fun VideoItemMenuButton(
+    onAddToPlaylist: () -> Unit,
+    onShowDetails: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menuExpanded = true }) {
+            Icon(
+                Icons.Rounded.MoreVert,
+                contentDescription = "视频更多选项",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text("添加到播放列表") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                onClick = {
+                    menuExpanded = false
+                    onAddToPlaylist()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("原画规格与详情") },
+                leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                onClick = {
+                    menuExpanded = false
+                    onShowDetails()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoThumbnailBox(
+    video: MediaFile,
+    aspectRatio: Float,
+    showQualityBadges: Boolean,
+    showCenterPlayBadge: Boolean = false,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val progress = if (video.durationMs > 0L && video.lastPositionMs > 0L) {
+        (video.lastPositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Box(
+        modifier = modifier
+            .aspectRatio(aspectRatio)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+    ) {
+        AsyncImage(
+            model = video.uri,
+            contentDescription = video.title,
+            placeholder = painterResource(R.drawable.img_default_video_banner_1798315194362),
+            error = painterResource(R.drawable.img_default_video_banner_1798315194362),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                    )
+                )
+        )
+        if (showCenterPlayBadge) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.55f),
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(52.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+        }
+        if (showQualityBadges) {
+            val isHighRes = video.resolutionBadge.startsWith("4K") || video.resolutionBadge.startsWith("2K")
+            Surface(
+                color = if (isHighRes) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.92f)
+                else Color.Black.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(if (compact) 4.dp else 6.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(if (compact) 5.dp else 8.dp)
+            ) {
+                Text(
+                    text = video.resolutionBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isHighRes) MaterialTheme.colorScheme.onTertiaryContainer else Color.White,
+                    modifier = Modifier.padding(horizontal = if (compact) 4.dp else 6.dp, vertical = if (compact) 1.dp else 2.dp)
+                )
+            }
+        }
+        Surface(
+            color = Color.Black.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(if (compact) 4.dp else 6.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(if (compact) 5.dp else 8.dp)
+        ) {
+            Text(
+                text = formatDuration(video.durationMs),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = TechMonoFontFamily),
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = if (compact) 4.dp else 6.dp, vertical = if (compact) 1.dp else 2.dp)
+            )
+        }
+        if (progress > 0.02f) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .align(Alignment.BottomCenter)
+            )
         }
     }
 }
@@ -391,15 +650,11 @@ fun VideoScreen(
 private fun VideoGridCard(
     video: MediaFile,
     cardStyle: CardSurfaceStyle,
+    showQualityBadges: Boolean,
     onClick: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onShowDetails: () -> Unit
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-    val progress = if (video.durationMs > 0L && video.lastPositionMs > 0L) {
-        (video.lastPositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
@@ -408,76 +663,12 @@ private fun VideoGridCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 10f)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            ) {
-                AsyncImage(
-                    model = video.uri,
-                    contentDescription = video.title,
-                    placeholder = painterResource(R.drawable.img_default_video_banner_1798315194362),
-                    error = painterResource(R.drawable.img_default_video_banner_1798315194362),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
-                            )
-                        )
-                )
-                // Resolution badge
-                Surface(
-                    color = if (video.resolutionBadge.startsWith("4K") || video.resolutionBadge.startsWith("2K"))
-                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.92f)
-                    else Color.Black.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                ) {
-                    Text(
-                        text = video.resolutionBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (video.resolutionBadge.startsWith("4K") || video.resolutionBadge.startsWith("2K"))
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        else Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
-                // Duration badge
-                Surface(
-                    color = Color.Black.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                ) {
-                    Text(
-                        text = formatDuration(video.durationMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
-                if (progress > 0.02f) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .align(Alignment.BottomCenter)
-                    )
-                }
-            }
-
+            VideoThumbnailBox(
+                video = video,
+                aspectRatio = 16f / 10f,
+                showQualityBadges = showQualityBadges,
+                modifier = Modifier.fillMaxWidth()
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -499,36 +690,105 @@ private fun VideoGridCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(
-                            Icons.Rounded.MoreVert,
-                            contentDescription = "视频更多选项",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("添加到播放列表") },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onAddToPlaylist()
+                VideoItemMenuButton(
+                    onAddToPlaylist = onAddToPlaylist,
+                    onShowDetails = onShowDetails
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoCompactGridTile(
+    video: MediaFile,
+    cardStyle: CardSurfaceStyle,
+    showQualityBadges: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.small,
+        color = styledCardColor(cardStyle),
+        border = styledCardBorder(cardStyle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            VideoThumbnailBox(
+                video = video,
+                aspectRatio = 1f,
+                showQualityBadges = showQualityBadges,
+                compact = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = video.title,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoCinemaCard(
+    video: MediaFile,
+    cardStyle: CardSurfaceStyle,
+    showQualityBadges: Boolean,
+    onClick: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onShowDetails: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = styledCardColor(cardStyle),
+        border = styledCardBorder(cardStyle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            VideoThumbnailBox(
+                video = video,
+                aspectRatio = 16f / 9f,
+                showQualityBadges = showQualityBadges,
+                showCenterPlayBadge = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = video.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = buildString {
+                            append(video.folderName)
+                            append(" · ")
+                            append(formatFileSize(video.sizeBytes))
+                            if (video.width > 0 && video.height > 0) {
+                                append(" · ${video.width}×${video.height}")
                             }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("原画规格与详情") },
-                            leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onShowDetails()
-                            }
-                        )
-                    }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+                VideoItemMenuButton(
+                    onAddToPlaylist = onAddToPlaylist,
+                    onShowDetails = onShowDetails
+                )
             }
         }
     }
@@ -538,12 +798,11 @@ private fun VideoGridCard(
 private fun VideoListRow(
     video: MediaFile,
     cardStyle: CardSurfaceStyle,
+    showQualityBadges: Boolean,
     onClick: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onShowDetails: () -> Unit
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
@@ -558,36 +817,15 @@ private fun VideoListRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
+            VideoThumbnailBox(
+                video = video,
+                aspectRatio = 16f / 10f,
+                showQualityBadges = false,
+                compact = true,
                 modifier = Modifier
                     .width(124.dp)
-                    .aspectRatio(16f / 10f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            ) {
-                AsyncImage(
-                    model = video.uri,
-                    contentDescription = video.title,
-                    placeholder = painterResource(R.drawable.img_default_video_banner_1798315194362),
-                    error = painterResource(R.drawable.img_default_video_banner_1798315194362),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Surface(
-                    color = Color.Black.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(5.dp)
-                ) {
-                    Text(
-                        text = formatDuration(video.durationMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                    )
-                }
-            }
+            )
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -603,16 +841,18 @@ private fun VideoListRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        shape = RoundedCornerShape(4.dp)
-                    ) {
-                        Text(
-                            text = video.resolutionBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
+                    if (showQualityBadges) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = video.resolutionBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
                     }
                     Text(
                         text = formatFileSize(video.sizeBytes),
@@ -629,32 +869,10 @@ private fun VideoListRow(
                 )
             }
 
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "更多选项")
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("添加到播放列表") },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onAddToPlaylist()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("原画规格与详情") },
-                        leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onShowDetails()
-                        }
-                    )
-                }
-            }
+            VideoItemMenuButton(
+                onAddToPlaylist = onAddToPlaylist,
+                onShowDetails = onShowDetails
+            )
         }
     }
 }

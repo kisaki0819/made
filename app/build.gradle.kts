@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.lingyingplayer.qmtxvk"
     minSdk = 24
     targetSdk = 37
-    versionCode = 6
-    versionName = "5.1"
+    versionCode = 7
+    versionName = "5.2"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")
