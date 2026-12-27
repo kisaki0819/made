@@ -592,7 +592,10 @@ private fun PlaylistEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = {
+            com.example.ui.components.HighRefreshRateModalEffect()
+            Text(title)
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -633,7 +636,10 @@ private fun BatchAddMediaDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("选择要添加的音视频 (${selected.size})") },
+        title = {
+            com.example.ui.components.HighRefreshRateModalEffect()
+            Text("选择要添加的音视频 (${selected.size})")
+        },
         text = {
             if (allMedia.isEmpty()) {
                 Text("本地媒体库暂无文件，请先扫描本地媒体。")

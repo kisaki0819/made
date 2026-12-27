@@ -1,7 +1,8 @@
 package com.example
 
 import android.Manifest
-import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -44,6 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,14 +73,17 @@ import com.example.ui.components.AppearanceCustomizationSheet
 import com.example.ui.components.AssignSongCategoriesDialog
 import com.example.ui.components.BatchAssignSongsToCategoryDialog
 import com.example.ui.components.CustomCategoryEditorDialog
+import com.example.ui.components.EqualizerSheet
 import com.example.ui.components.FloatingLyricsSettingsSheet
 import com.example.ui.components.InAppFloatingLyricsOverlay
+import com.example.ui.components.LocalHighRefreshRateEnabled
 import com.example.ui.components.LocalScanSheet
 import com.example.ui.components.LyricsRecognitionSheet
 import com.example.ui.components.MediaSpecsDialog
 import com.example.ui.components.MiniMusicPlayerBar
 import com.example.ui.components.PlaybackSpeedSheet
 import com.example.ui.components.SleepTimerSheet
+import com.example.ui.components.applyHighRefreshRateToWindow
 import com.example.ui.player.ImmersiveMusicPlayerScreen
 import com.example.ui.player.VideoPlayerScreen
 import com.example.ui.screens.MusicScreen
@@ -104,33 +109,55 @@ private data class VideoPlaybackRequest(
 )
 
 class MainActivity : ComponentActivity() {
+    private var highRefreshRateEnabled: Boolean = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val appContainer = (application as LingYingApplication).container
         val maxRefreshRateHz = detectMaxSupportedRefreshRateHz(this)
+        applyHighRefreshRateToWindow(this, window, true)
         setContent {
             val viewModel: MainViewModel = viewModel(
                 factory = MainViewModel.Factory(appContainer)
             )
             val customization by viewModel.uiCustomization.collectAsStateWithLifecycle()
+            val wantHighRefresh = customization.refreshRateMode == RefreshRateMode.HIGH_120HZ
 
-            // Dynamically apply 120Hz High Refresh Rate preference to Activity Window
-            LaunchedEffect(customization.refreshRateMode) {
-                applyPreferredRefreshRate(this@MainActivity, customization.refreshRateMode)
+            // Keep Activity window locked to maximum refresh rate (120Hz/144Hz) globally
+            LaunchedEffect(wantHighRefresh) {
+                highRefreshRateEnabled = wantHighRefresh
+                applyHighRefreshRateToWindow(this@MainActivity, window, wantHighRefresh)
             }
 
-            LingYingTheme(customization = customization) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    LingYingAppShell(
-                        viewModel = viewModel,
-                        maxSupportedRefreshRateHz = maxRefreshRateHz
-                    )
+            CompositionLocalProvider(LocalHighRefreshRateEnabled provides wantHighRefresh) {
+                LingYingTheme(customization = customization) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        LingYingAppShell(
+                            viewModel = viewModel,
+                            maxSupportedRefreshRateHz = maxRefreshRateHz,
+                            onReapplyRefreshRate = {
+                                applyHighRefreshRateToWindow(this@MainActivity, window, highRefreshRateEnabled)
+                            }
+                        )
+                    }
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyHighRefreshRateToWindow(this, window, highRefreshRateEnabled)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyHighRefreshRateToWindow(this, window, highRefreshRateEnabled)
         }
     }
 }
@@ -148,39 +175,11 @@ private fun detectMaxSupportedRefreshRateHz(context: Context): Int {
     }.getOrDefault(60)
 }
 
-private fun applyPreferredRefreshRate(activity: Activity, mode: RefreshRateMode) {
-    runCatching {
-        val window = activity.window ?: return
-        val dm = activity.getSystemService(DisplayManager::class.java)
-        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
-        val currentMode = display.mode
-        val lp = window.attributes
-
-        if (mode == RefreshRateMode.HIGH_120HZ) {
-            val bestMode = display.supportedModes
-                .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
-                .maxByOrNull { it.refreshRate }
-            if (bestMode != null) {
-                lp.preferredDisplayModeId = bestMode.modeId
-                lp.preferredRefreshRate = bestMode.refreshRate
-            } else {
-                lp.preferredRefreshRate = 120f
-            }
-            if (Build.VERSION.SDK_INT >= 35) {
-                window.frameRateBoostOnTouchEnabled = true
-            }
-        } else {
-            lp.preferredDisplayModeId = 0
-            lp.preferredRefreshRate = 0f
-        }
-        window.attributes = lp
-    }
-}
-
 @Composable
 private fun LingYingAppShell(
     viewModel: MainViewModel,
-    maxSupportedRefreshRateHz: Int
+    maxSupportedRefreshRateHz: Int,
+    onReapplyRefreshRate: () -> Unit
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -191,7 +190,6 @@ private fun LingYingAppShell(
     val customization by viewModel.uiCustomization.collectAsStateWithLifecycle()
     val lyricsApiConfig by viewModel.lyricsApiConfig.collectAsStateWithLifecycle()
     val translationConfig by viewModel.translationConfig.collectAsStateWithLifecycle()
-    val offlineLlmStatus by viewModel.offlineLlmStatus.collectAsStateWithLifecycle()
     val lyricsRecognitionState by viewModel.lyricsRecognitionState.collectAsStateWithLifecycle()
     val autoBatchProgress by viewModel.autoBatchProgress.collectAsStateWithLifecycle()
 
@@ -229,6 +227,7 @@ private fun LingYingAppShell(
     var showScanSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
+    var showEqualizerSheet by remember { mutableStateOf(false) }
     var showFloatingLyricsSheet by remember { mutableStateOf(false) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
     var showGlobalAutoLyricsSheet by remember { mutableStateOf(false) }
@@ -304,14 +303,6 @@ private fun LingYingAppShell(
         }
     }
 
-    val importOfflineLlmLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.importLocalOfflineLlmFile(uri)
-        }
-    }
-
     fun requestRequiredMediaPermissions() {
         val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             arrayOf(
@@ -347,7 +338,10 @@ private fun LingYingAppShell(
             onOpenSleepTimerSheet = { showSleepTimerSheet = true },
             onSaveProgress = { uri, pos -> viewModel.saveVideoProgress(uri, pos) },
             onRecordStarted = { uri -> viewModel.recordMediaStarted(uri) },
-            onClose = { activeVideoRequest = null }
+            onClose = {
+                activeVideoRequest = null
+                onReapplyRefreshRate()
+            }
         )
     } else if (showFullMusicPlayer && playbackState.currentTrack != null) {
         ImmersiveMusicPlayerScreen(
@@ -366,7 +360,9 @@ private fun LingYingAppShell(
                 playbackState.currentTrack?.uri?.let { viewModel.toggleFavorite(it) }
             },
             onSkipToQueueIndex = { viewModel.coordinator.skipToQueueIndex(it) },
+            onRemoveQueueIndex = { viewModel.coordinator.removeFromQueue(it) },
             onOpenSpeedSheet = { showSpeedSheet = true },
+            onOpenEqualizerSheet = { showEqualizerSheet = true },
             onOpenSleepTimerSheet = { showSleepTimerSheet = true },
             onOpenFloatingLyricsSheet = {
                 hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
@@ -390,6 +386,11 @@ private fun LingYingAppShell(
             onSaveManualLyrics = { raw ->
                 viewModel.coordinator.saveManualLyricsForCurrentTrack(raw)
                 viewModel.emitMessage("同步歌词已保存")
+            },
+            onCopyLyrics = { text ->
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(ClipData.newPlainText("聆影歌词", text))
+                viewModel.emitMessage("已复制歌词到剪贴板")
             },
             onAdjustLyricsOffset = { delta -> viewModel.coordinator.adjustLyricsOffset(delta) },
             onShowMediaSpecs = { mediaSpecsTarget = it }
@@ -581,6 +582,7 @@ private fun LingYingAppShell(
                                     onCancelAutoBatchLyrics = viewModel::cancelAutoBatchLyrics,
                                     onShowDetails = { mediaSpecsTarget = it },
                                     onOpenScanSheet = { showScanSheet = true },
+                                    onOpenEqualizer = { showEqualizerSheet = true },
                                     onOpenSleepTimer = { showSleepTimerSheet = true },
                                     onOpenFloatingLyrics = {
                                         hasOverlayPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
@@ -702,6 +704,14 @@ private fun LingYingAppShell(
         )
     }
 
+    if (showEqualizerSheet) {
+        EqualizerSheet(
+            config = playbackState.equalizerConfig,
+            onUpdateConfig = { viewModel.coordinator.updateEqualizerConfig(it) },
+            onDismiss = { showEqualizerSheet = false }
+        )
+    }
+
     if (showFloatingLyricsSheet) {
         FloatingLyricsSettingsSheet(
             config = floatingConfig,
@@ -755,7 +765,6 @@ private fun LingYingAppShell(
             autoBatchProgress = autoBatchProgress,
             apiConfig = lyricsApiConfig,
             translationConfig = translationConfig,
-            offlineLlmStatus = offlineLlmStatus,
             onAutoMatchOnline = { track -> viewModel.autoMatchOnlineLyrics(track) },
             onSearchOnline = { q, track -> viewModel.searchOnlineLyrics(q, track) },
             onApplyCandidate = { track, cand -> viewModel.applyLyricsCandidate(track, cand) },
@@ -765,11 +774,6 @@ private fun LingYingAppShell(
             onUpdateTranslationConfig = viewModel::updateTranslationConfig,
             onSaveTranslationConfig = viewModel::saveTranslationConfigWithToast,
             onTranslateTrack = { track, cfg -> viewModel.translateTrackLyrics(track, cfg, forceReTranslate = true) },
-            onDownloadOfflineLlm = viewModel::downloadOfflineLlmPreset,
-            onCancelOfflineLlmDownload = viewModel::cancelOfflineLlmDownload,
-            onDeleteOfflineLlm = viewModel::deleteOfflineLlmPreset,
-            onImportLocalOfflineLlm = { importOfflineLlmLauncher.launch(arrayOf("*/*")) },
-            onDeleteCustomOfflineLlm = viewModel::deleteCustomOfflineLlm,
             onStartAutoRecognizeAll = { viewModel.triggerAutoRecognizeAllAudio(forceRetry = true) },
             onCancelAutoRecognizeAll = viewModel::cancelAutoBatchLyrics,
             onDismiss = {

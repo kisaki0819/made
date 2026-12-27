@@ -22,10 +22,6 @@
 -keep @androidx.room.Entity class *
 -keep class com.example.data.local.** { *; }
 
-# MediaPipe Tasks GenAI native JNI callbacks
--keep class com.google.mediapipe.** { *; }
--dontwarn com.google.mediapipe.**
-
 # Media3 / ExoPlayer reflection constructors
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**

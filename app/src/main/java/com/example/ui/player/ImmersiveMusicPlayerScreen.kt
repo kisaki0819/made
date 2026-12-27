@@ -38,7 +38,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FileOpen
@@ -141,7 +144,9 @@ fun ImmersiveMusicPlayerScreen(
     onToggleShuffle: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSkipToQueueIndex: (Int) -> Unit,
+    onRemoveQueueIndex: (Int) -> Unit,
     onOpenSpeedSheet: () -> Unit,
+    onOpenEqualizerSheet: () -> Unit,
     onOpenSleepTimerSheet: () -> Unit,
     onOpenFloatingLyricsSheet: () -> Unit,
     onOpenLyricsRecognition: (MediaFile) -> Unit,
@@ -150,6 +155,7 @@ fun ImmersiveMusicPlayerScreen(
     onOpenAppearanceSettings: () -> Unit,
     onImportLrcFile: () -> Unit,
     onSaveManualLyrics: (String) -> Unit,
+    onCopyLyrics: (String) -> Unit,
     onAdjustLyricsOffset: (Long) -> Unit,
     onShowMediaSpecs: (MediaFile) -> Unit
 ) {
@@ -188,21 +194,26 @@ fun ImmersiveMusicPlayerScreen(
         }
     }
 
-    // Dynamic ambient color extracted from album artwork
+    // Dynamic ambient color extracted from downsampled album artwork (avoids full-res Bitmap allocation)
     var ambientSeed by remember { mutableStateOf(Color(0xFF1A3A7A)) }
     LaunchedEffect(track?.albumArtUri) {
         val artUri = track?.albumArtUri
         ambientSeed = if (artUri != null) {
             withContext(Dispatchers.IO) {
                 runCatching {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
                     context.contentResolver.openInputStream(Uri.parse(artUri))?.use { stream ->
-                        val bmp = BitmapFactory.decodeStream(stream)
+                        val bmp = BitmapFactory.decodeStream(stream, null, opts)
                         if (bmp != null) {
-                            val palette = Palette.from(bmp).generate()
-                            val swatch = palette.darkVibrantSwatch
-                                ?: palette.vibrantSwatch
-                                ?: palette.darkMutedSwatch
-                            swatch?.rgb?.let { Color(it) }
+                            try {
+                                val palette = Palette.from(bmp).maximumColorCount(12).generate()
+                                val swatch = palette.darkVibrantSwatch
+                                    ?: palette.vibrantSwatch
+                                    ?: palette.darkMutedSwatch
+                                swatch?.rgb?.let { Color(it) }
+                            } finally {
+                                bmp.recycle()
+                            }
                         } else null
                     }
                 }.getOrNull() ?: Color(0xFF1A3A7A)
@@ -334,6 +345,17 @@ fun ImmersiveMusicPlayerScreen(
                 }
 
                 Row {
+                    IconButton(
+                        onClick = onOpenEqualizerSheet,
+                        modifier = Modifier.testTag("player_equalizer_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Equalizer,
+                            contentDescription = "音效均衡器",
+                            tint = if (playbackState.equalizerConfig.enabled) Color(0xFFFFCA61)
+                            else Color.White.copy(alpha = 0.85f)
+                        )
+                    }
                     IconButton(onClick = onOpenAppearanceSettings) {
                         Icon(
                             Icons.Rounded.Palette,
@@ -371,6 +393,12 @@ fun ImmersiveMusicPlayerScreen(
                             onQuickTranslate = { track?.let(onQuickTranslateLyrics) },
                             onImportLrc = onImportLrcFile,
                             onOpenEditor = { showLyricsEditor = true },
+                            onCopyLyrics = {
+                                val plain = playbackState.lyrics.lines.joinToString("\n") { line ->
+                                    if (!line.translation.isNullOrBlank()) "${line.text}\n${line.translation}" else line.text
+                                }
+                                if (plain.isNotBlank()) onCopyLyrics(plain)
+                            },
                             onAdjustOffset = onAdjustLyricsOffset,
                             onTapBackground = { showFullLyrics = false }
                         )
@@ -532,7 +560,7 @@ fun ImmersiveMusicPlayerScreen(
                                         }
                                     } else {
                                         Text(
-                                            text = "点击展开全屏歌词 · 支持全库自动识词与外语离线/AI 双语翻译",
+                                            text = "点击展开全屏歌词 · 支持网易云 / QQ音乐双语译文",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color.White.copy(alpha = 0.72f),
                                             textAlign = TextAlign.Center
@@ -861,6 +889,17 @@ fun ImmersiveMusicPlayerScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                IconButton(
+                                    onClick = { onRemoveQueueIndex(idx) },
+                                    modifier = Modifier.testTag("queue_remove_$idx")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "从队列移除",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1129,6 +1168,7 @@ private fun FullLyricsStage(
     onQuickTranslate: () -> Unit,
     onImportLrc: () -> Unit,
     onOpenEditor: () -> Unit,
+    onCopyLyrics: () -> Unit,
     onAdjustOffset: (Long) -> Unit,
     onTapBackground: () -> Unit
 ) {
@@ -1177,7 +1217,7 @@ private fun FullLyricsStage(
                         color = Color.White
                     )
                     Text(
-                        text = "支持全库自动识别、外语歌词本机离线 / DeepSeek 等多模型翻译，或导入本地 .lrc 文件",
+                        text = "支持全库自动配词、网易云 / QQ音乐双语译文直取，或导入本地 .lrc 歌词文件",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.72f),
                         textAlign = TextAlign.Center
@@ -1304,6 +1344,12 @@ private fun FullLyricsStage(
                         Spacer(Modifier.width(3.dp))
                         Text("识词", color = Color(0xFFFFDF94), fontSize = 13.sp)
                     }
+                    IconButton(
+                        onClick = onCopyLyrics,
+                        modifier = Modifier.testTag("lyrics_copy_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "复制完整歌词", tint = Color.White)
+                    }
                     IconButton(onClick = onImportLrc) {
                         Icon(Icons.Rounded.FileOpen, contentDescription = "导入 LRC 文件", tint = Color.White)
                     }
@@ -1326,7 +1372,10 @@ private fun LyricsEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("编辑 / 粘贴 LRC 同步歌词") },
+        title = {
+            HighRefreshRateModalEffect()
+            Text("编辑 / 粘贴 LRC 同步歌词")
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(

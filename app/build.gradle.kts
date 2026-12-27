@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.lingyingplayer.qmtxvk"
     minSdk = 24
     targetSdk = 37
-    versionCode = 5
-    versionName = "5.0"
+    versionCode = 6
+    versionName = "5.1"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")
@@ -148,7 +148,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   // implementation(libs.mlkit.language.id)
   // implementation(libs.mlkit.translate)
-  implementation(libs.mediapipe.tasks.genai)
+  // implementation(libs.mediapipe.tasks.genai)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)

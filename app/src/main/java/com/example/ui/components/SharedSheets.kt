@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -332,7 +333,9 @@ fun LocalScanSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("音乐 ${scanState.audioCount}", style = MaterialTheme.typography.labelLarge)
@@ -352,7 +355,7 @@ fun LocalScanSheet(
             ) {
                 Icon(Icons.Rounded.PhoneAndroid, contentDescription = null)
                 Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text("扫描全机媒体库 (推荐)", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "一键自动发现手机内所有本地音频与原画视频",
@@ -371,10 +374,10 @@ fun LocalScanSheet(
             ) {
                 Icon(Icons.Rounded.FolderOpen, contentDescription = null)
                 Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text("选择指定文件夹深度扫描", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "同时递归检索同目录下的 .lrc 歌词与无损文件",
+                        "同时扫描同目录下的 .lrc 歌词与无损文件",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                     )
@@ -390,7 +393,7 @@ fun LocalScanSheet(
             ) {
                 Icon(Icons.Rounded.InsertDriveFile, contentDescription = null)
                 Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text("手动导入本地音视频文件", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "通过系统选择器单独导入 FLAC / MKV / MP4 等文件",
@@ -424,7 +427,7 @@ fun LocalScanSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FloatingLyricsSettingsSheet(
     config: FloatingLyricsConfig,
@@ -579,7 +582,10 @@ fun FloatingLyricsSettingsSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("字体配色", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     swatches.forEachIndexed { index, (color, name) ->
                         val selected = config.colorPreset == index
                         Surface(
@@ -622,7 +628,10 @@ fun AddToPlaylistDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (creating) "新建播放列表" else "添加到播放列表") },
+        title = {
+            HighRefreshRateModalEffect()
+            Text(if (creating) "新建播放列表" else "添加到播放列表")
+        },
         text = {
             if (creating) {
                 OutlinedTextField(
@@ -634,7 +643,9 @@ fun AddToPlaylistDialog(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     item {
@@ -699,6 +710,7 @@ fun MediaSpecsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
+            HighRefreshRateModalEffect()
             Icon(
                 imageVector = if (media.kind == MediaKind.VIDEO) Icons.Rounded.HighQuality else Icons.Rounded.GraphicEq,
                 contentDescription = null,
@@ -752,8 +764,8 @@ fun MediaSpecsDialog(
                             )
                             Text(
                                 text = if (media.kind == MediaKind.VIDEO)
-                                    "已启用 Media3 原画硬解直出，无二次压缩"
-                                else "已启用无损原码音频直出播放引擎",
+                                    "已开启原画硬解直出，画面无二次压缩"
+                                else "已开启无损原声直出播放，保留完整母带细节",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 fontWeight = FontWeight.Medium

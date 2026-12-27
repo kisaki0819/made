@@ -19,12 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.OfflineBolt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.StopCircle
@@ -66,13 +62,9 @@ import com.example.model.LyricsApiConfig
 import com.example.model.LyricsCandidate
 import com.example.model.LyricsRecognitionUiState
 import com.example.model.MediaFile
-import com.example.model.OfflineLlmModelPreset
-import com.example.model.OfflineLlmStatus
-import com.example.model.OfflineModelMirror
 import com.example.model.TranslationConfig
 import com.example.model.TranslationEngineMode
 import com.example.model.formatDuration
-import com.example.model.formatFileSize
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -83,7 +75,6 @@ fun LyricsRecognitionSheet(
     autoBatchProgress: AutoBatchLyricsProgress,
     apiConfig: LyricsApiConfig,
     translationConfig: TranslationConfig,
-    offlineLlmStatus: OfflineLlmStatus,
     onAutoMatchOnline: (MediaFile) -> Unit,
     onSearchOnline: (String, MediaFile) -> Unit,
     onApplyCandidate: (MediaFile, LyricsCandidate) -> Unit,
@@ -93,16 +84,11 @@ fun LyricsRecognitionSheet(
     onUpdateTranslationConfig: ((TranslationConfig) -> TranslationConfig) -> Unit,
     onSaveTranslationConfig: (TranslationConfig) -> Unit,
     onTranslateTrack: (MediaFile, TranslationConfig) -> Unit,
-    onDownloadOfflineLlm: (OfflineLlmModelPreset, OfflineModelMirror) -> Unit,
-    onCancelOfflineLlmDownload: () -> Unit,
-    onDeleteOfflineLlm: (OfflineLlmModelPreset) -> Unit,
-    onImportLocalOfflineLlm: () -> Unit,
-    onDeleteCustomOfflineLlm: () -> Unit,
     onStartAutoRecognizeAll: () -> Unit,
     onCancelAutoRecognizeAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    // 0 = 自动识词与外语翻译(双语直搜+离线大模型+多AI), 1 = 全网双语词库直搜, 2 = AI语音识词API, 3 = 离线内嵌提取
+    // 0 = 自动识词与双语翻译设置, 1 = 网易云/QQ音乐双语词库, 2 = AI语音识词API, 3 = 本地内嵌提取
     var selectedTab by remember(initialTab, track?.uri) {
         mutableIntStateOf(if (track == null) 0 else initialTab.coerceIn(0, 3))
     }
@@ -165,9 +151,9 @@ fun LyricsRecognitionSheet(
                     )
                     Text(
                         text = if (track != null)
-                            "当前曲目：${track.title} · 并行直连网易云音乐 / QQ音乐 / 酷狗 / 酷我抓取官方人工译文"
+                            "当前曲目：${track.title} · 优先直取网易云 / QQ音乐 / 酷狗 / 酷我官方人工双语译文"
                         else
-                            "优先并行直取网易云音乐、QQ音乐、酷狗、酷我官方人工双语译文（1秒出词，比离线模型更准确）",
+                            "自动为本地歌曲匹配同步歌词，并优先直取网易云、QQ音乐等平台的官方中文译文",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -414,211 +400,11 @@ fun LyricsRecognitionSheet(
 
                     HorizontalDivider()
 
-                    // Opt-in On-Device Large Offline LLM Center (Qwen2.5-0.5B / 1.5B + Local Import)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Rounded.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("端侧离线大模型中心 (自主选择下载)", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = "相比传统小词典，Qwen2.5 端侧大模型懂上下文与歌词意境。绝不自动下载，完全由您决定是否安装。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        if (offlineLlmStatus.hasInstalledModel) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "当前就绪：${offlineLlmStatus.activeModelName}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                        Text(
-                                            text = "已占空间 ${formatFileSize(offlineLlmStatus.activeModelSizeBytes)} · 完全断网可用",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-                                        )
-                                    }
-                                    if (!offlineLlmStatus.customImportedName.isNullOrBlank()) {
-                                        IconButton(onClick = onDeleteCustomOfflineLlm) {
-                                            Icon(
-                                                Icons.Rounded.DeleteOutline,
-                                                contentDescription = "删除自定义模型",
-                                                tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Download mirror selector (ModelScope CN vs HuggingFace Global)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OfflineModelMirror.entries.forEach { mirror ->
-                                FilterChip(
-                                    selected = translationConfig.offlineModelMirror == mirror,
-                                    onClick = { onUpdateTranslationConfig { it.copy(offlineModelMirror = mirror) } },
-                                    label = { Text(mirror.label) }
-                                )
-                            }
-                        }
-
-                        if (offlineLlmStatus.isDownloading) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = offlineLlmStatus.statusMessage.ifBlank { "正在下载端侧离线大模型…" },
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                    val pct = (offlineLlmStatus.downloadProgress * 100).toInt()
-                                    val bytesInfo = if (offlineLlmStatus.totalBytes > 0L) {
-                                        "${formatFileSize(offlineLlmStatus.downloadedBytes)} / ${formatFileSize(offlineLlmStatus.totalBytes)} ($pct%)"
-                                    } else {
-                                        "已下载 ${formatFileSize(offlineLlmStatus.downloadedBytes)}"
-                                    }
-                                    Text(
-                                        text = bytesInfo,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (offlineLlmStatus.totalBytes > 0L) {
-                                        LinearProgressIndicator(
-                                            progress = { offlineLlmStatus.downloadProgress },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    } else {
-                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                    }
-                                    OutlinedButton(
-                                        onClick = onCancelOfflineLlmDownload,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(Icons.Rounded.StopCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("取消下载")
-                                    }
-                                }
-                            }
-                        } else if (offlineLlmStatus.statusMessage.isNotBlank()) {
-                            Text(
-                                text = offlineLlmStatus.statusMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        // Preset Qwen2.5-0.5B & Qwen2.5-1.5B cards
-                        OfflineLlmModelPreset.entries.forEach { preset ->
-                            val installed = preset.id in offlineLlmStatus.installedPresetIds
-                            Surface(
-                                color = if (installed) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(preset.displayName, style = MaterialTheme.typography.titleSmall)
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                                shape = RoundedCornerShape(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = preset.sizeLabel,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = preset.desc,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (installed) {
-                                        IconButton(onClick = { onDeleteOfflineLlm(preset) }) {
-                                            Icon(
-                                                Icons.Rounded.DeleteOutline,
-                                                contentDescription = "删除 ${preset.displayName}",
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        }
-                                    } else {
-                                        FilledTonalButton(
-                                            onClick = { onDownloadOfflineLlm(preset, translationConfig.offlineModelMirror) },
-                                            enabled = !offlineLlmStatus.isDownloading,
-                                            modifier = Modifier.testTag("download_llm_${preset.id}")
-                                        ) {
-                                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("下载")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        OutlinedButton(
-                            onClick = onImportLocalOfflineLlm,
-                            enabled = !offlineLlmStatus.isDownloading,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("import_local_llm_button")
-                        ) {
-                            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("从手机本地导入 .task / .litertlm 离线大模型")
-                        }
-                    }
-
-                    HorizontalDivider()
-
                     // Multi-AI Provider Translation API Configuration (DeepSeek, SiliconFlow, Kimi, Qwen, GLM, OpenAI, Custom)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("AI 大模型 API 精翻配置 (支持 DeepSeek 等)", style = MaterialTheme.typography.titleMedium)
+                        Text("AI 大模型 API 精翻（可选）", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "如需更具文学意境的双语译文，可接入以下任意大模型 API；点击厂商即可自动填充接口地址与推荐模型。",
+                            text = "当冷门外语歌曲在音乐平台暂无人工译文时，可自动调用以下大模型几秒精翻；点选厂商即可自动填入地址与模型。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

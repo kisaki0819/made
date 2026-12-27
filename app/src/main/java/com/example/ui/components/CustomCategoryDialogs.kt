@@ -78,7 +78,10 @@ fun CustomCategoryEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Category, contentDescription = null, tint = categoryAccentColor(colorIdx)) },
+        icon = {
+            HighRefreshRateModalEffect()
+            Icon(Icons.Rounded.Category, contentDescription = null, tint = categoryAccentColor(colorIdx))
+        },
         title = { Text(dialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -178,7 +181,10 @@ fun AssignSongCategoriesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        icon = {
+            HighRefreshRateModalEffect()
+            Icon(Icons.Rounded.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        },
         title = { Text("设置歌曲分类") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -280,7 +286,10 @@ fun BatchAssignSongsToCategoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加歌曲到「$categoryName」(${selected.size})") },
+        title = {
+            HighRefreshRateModalEffect()
+            Text("添加歌曲到「$categoryName」(${selected.size})")
+        },
         text = {
             if (available.isEmpty()) {
                 Text("本地曲库中的所有歌曲都已经在该分类中了。")

@@ -188,7 +188,7 @@ fun AppearanceCustomizationSheet(
                             }
                         }
                         Text(
-                            text = "版本 ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · 一键主题套装、120Hz 律动频谱、流光卡片与全光谱调色",
+                            text = "版本 ${BuildConfig.VERSION_NAME} · 一键主题套装、120Hz 律动频谱、流光卡片与全光谱调色",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -282,8 +282,8 @@ fun AppearanceCustomizationSheet(
             // 2. 120Hz Audio Visualizer & Cover Glow
             SectionHeader(
                 icon = Icons.Rounded.GraphicEq,
-                title = "120Hz 音频律动频谱动效",
-                subtitle = "在沉浸音乐播放页实时渲染 GPU 加速的声波与律动光环"
+                title = "120Hz 音乐律动动效",
+                subtitle = "在全屏音乐播放页显示随节奏律动的声波与呼吸光环"
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 VisualizerStyle.entries.forEach { style ->
@@ -667,7 +667,7 @@ fun AppearanceCustomizationSheet(
             if (config.coverArtStyle == CoverArtStyle.VINYL_DISC) {
                 Smooth120HzLabeledSlider(
                     title = "黑胶唱片旋转速度",
-                    subtitle = "以 120Hz GPU 帧率平滑驱动黑胶碟片转速",
+                    subtitle = "自由调节唱片旋转快慢，以 120Hz 高帧率丝滑转动",
                     value = config.vinylSpinSpeed,
                     valueRange = 0.4f..2.0f,
                     valueFormatter = { String.format("%.1fx", it) },

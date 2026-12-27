@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
@@ -144,6 +145,7 @@ fun MusicScreen(
     onCancelAutoBatchLyrics: () -> Unit,
     onShowDetails: (MediaFile) -> Unit,
     onOpenScanSheet: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenFloatingLyrics: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -270,6 +272,14 @@ fun MusicScreen(
                             )
                         }
                         DropdownMenuItem(
+                            text = { Text("音效均衡器") },
+                            leadingIcon = { Icon(Icons.Rounded.Equalizer, contentDescription = null) },
+                            onClick = {
+                                showSortMenu = false
+                                onOpenEqualizer()
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("桌面悬浮歌词") },
                             leadingIcon = { Icon(Icons.Rounded.Subtitles, contentDescription = null) },
                             onClick = {
@@ -286,7 +296,7 @@ fun MusicScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("外观、字体与 120Hz 定制") },
+                            text = { Text("外观工坊与 120Hz") },
                             leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
                             onClick = {
                                 showSortMenu = false
@@ -429,10 +439,19 @@ fun MusicScreen(
                     item(key = "quick_auto_translate") {
                         FeatureShortcutPill(
                             icon = Icons.Rounded.Translate,
-                            title = "自动识词/翻译",
-                            caption = "双语直搜·离线大模型",
+                            title = "自动识词/译文",
+                            caption = "网易云/QQ双语直译",
                             cardStyle = customization.cardSurfaceStyle,
                             onClick = onOpenGlobalAutoLyricsCenter
+                        )
+                    }
+                    item(key = "quick_equalizer") {
+                        FeatureShortcutPill(
+                            icon = Icons.Rounded.Equalizer,
+                            title = "音效均衡器",
+                            caption = "重低音·3D环绕·5段EQ",
+                            cardStyle = customization.cardSurfaceStyle,
+                            onClick = onOpenEqualizer
                         )
                     }
                     item(key = "quick_custom_cat") {

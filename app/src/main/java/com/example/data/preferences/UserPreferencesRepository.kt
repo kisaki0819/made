@@ -16,12 +16,13 @@ import com.example.model.CardSurfaceStyle
 import com.example.model.ColorPaletteStyle
 import com.example.model.CornerStyle
 import com.example.model.CoverArtStyle
+import com.example.model.EqualizerConfig
+import com.example.model.EqualizerPreset
 import com.example.model.FloatingLyricsConfig
 import com.example.model.ListDensity
 import com.example.model.LyricsApiConfig
 import com.example.model.LyricsHighlightPreset
 import com.example.model.MiniPlayerStyle
-import com.example.model.OfflineModelMirror
 import com.example.model.PlayerBgStyle
 import com.example.model.RefreshRateMode
 import com.example.model.SortOrder
@@ -83,11 +84,16 @@ class UserPreferencesRepository(private val context: Context) {
         val TRANSLATION_ENGINE_MODE = stringPreferencesKey("translation_engine_mode")
         val AUTO_RECOGNIZE_ALL_AUDIO = booleanPreferencesKey("auto_recognize_all_audio")
         val AUTO_TRANSLATE_FOREIGN_LYRICS = booleanPreferencesKey("auto_translate_foreign_lyrics")
-        val OFFLINE_MODEL_MIRROR = stringPreferencesKey("offline_model_mirror")
         val TRANSLATION_PROVIDER = stringPreferencesKey("translation_provider")
         val TRANSLATION_BASE_URL = stringPreferencesKey("translation_base_url")
         val TRANSLATION_API_KEY = stringPreferencesKey("translation_api_key")
         val TRANSLATION_MODEL = stringPreferencesKey("translation_model")
+
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val EQ_PRESET = stringPreferencesKey("eq_preset")
+        val EQ_BANDS = stringPreferencesKey("eq_bands")
+        val EQ_BASS_BOOST = intPreferencesKey("eq_bass_boost")
+        val EQ_VIRTUALIZER = intPreferencesKey("eq_virtualizer")
     }
 
     private fun readUiConfig(prefs: Preferences): UiCustomizationConfig = UiCustomizationConfig(
@@ -134,7 +140,6 @@ class UserPreferencesRepository(private val context: Context) {
             engineMode = parseEnum(prefs[Keys.TRANSLATION_ENGINE_MODE], TranslationEngineMode.AUTO_SMART),
             autoRecognizeAllAudio = prefs[Keys.AUTO_RECOGNIZE_ALL_AUDIO] ?: true,
             autoTranslateForeignLyrics = prefs[Keys.AUTO_TRANSLATE_FOREIGN_LYRICS] ?: true,
-            offlineModelMirror = parseEnum(prefs[Keys.OFFLINE_MODEL_MIRROR], OfflineModelMirror.MODELSCOPE),
             provider = provider,
             baseUrl = prefs[Keys.TRANSLATION_BASE_URL] ?: provider.defaultBaseUrl,
             apiKey = prefs[Keys.TRANSLATION_API_KEY] ?: "",
@@ -143,6 +148,24 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val translationConfig: Flow<TranslationConfig> = context.dataStore.data.map(::readTranslationConfig)
+
+    private fun readEqualizerConfig(prefs: Preferences): EqualizerConfig {
+        val preset = parseEnum(prefs[Keys.EQ_PRESET], EqualizerPreset.FLAT)
+        val rawBands = prefs[Keys.EQ_BANDS]
+            ?.split(",")
+            ?.mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
+            ?.takeIf { it.size == 5 }
+            ?: preset.bandLevelsDb
+        return EqualizerConfig(
+            enabled = prefs[Keys.EQ_ENABLED] ?: false,
+            preset = preset,
+            bandLevelsDb = rawBands,
+            bassBoostStrength = (prefs[Keys.EQ_BASS_BOOST] ?: 0).coerceIn(0, 100),
+            virtualizerStrength = (prefs[Keys.EQ_VIRTUALIZER] ?: 0).coerceIn(0, 100)
+        )
+    }
+
+    val equalizerConfig: Flow<EqualizerConfig> = context.dataStore.data.map(::readEqualizerConfig)
 
     val filterShortAudio: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[Keys.FILTER_SHORT_AUDIO] ?: true
@@ -216,11 +239,21 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.TRANSLATION_ENGINE_MODE] = next.engineMode.name
             prefs[Keys.AUTO_RECOGNIZE_ALL_AUDIO] = next.autoRecognizeAllAudio
             prefs[Keys.AUTO_TRANSLATE_FOREIGN_LYRICS] = next.autoTranslateForeignLyrics
-            prefs[Keys.OFFLINE_MODEL_MIRROR] = next.offlineModelMirror.name
             prefs[Keys.TRANSLATION_PROVIDER] = next.provider.name
             prefs[Keys.TRANSLATION_BASE_URL] = next.baseUrl.trim()
             prefs[Keys.TRANSLATION_API_KEY] = next.apiKey.trim()
             prefs[Keys.TRANSLATION_MODEL] = next.model.trim()
+        }
+    }
+
+    suspend fun updateEqualizerConfig(transform: (EqualizerConfig) -> EqualizerConfig) {
+        context.dataStore.edit { prefs ->
+            val next = transform(readEqualizerConfig(prefs))
+            prefs[Keys.EQ_ENABLED] = next.enabled
+            prefs[Keys.EQ_PRESET] = next.preset.name
+            prefs[Keys.EQ_BANDS] = next.bandLevelsDb.take(5).joinToString(",") { String.format("%.1f", it.coerceIn(-12f, 12f)) }
+            prefs[Keys.EQ_BASS_BOOST] = next.bassBoostStrength.coerceIn(0, 100)
+            prefs[Keys.EQ_VIRTUALIZER] = next.virtualizerStrength.coerceIn(0, 100)
         }
     }
 

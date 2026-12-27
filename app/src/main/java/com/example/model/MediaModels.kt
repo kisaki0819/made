@@ -118,9 +118,9 @@ enum class MiniPlayerStyle(val label: String, val desc: String) {
 }
 
 enum class CardSurfaceStyle(val label: String, val desc: String) {
-    SOLID_TONAL("Material 3 实体质感", "经典分层柔和容器色，清晰舒适"),
-    GLASS_BORDER("半透流光描边", "通透微玻璃感配合精细高光描边"),
-    MINIMAL_FLAT("极简无框通透", "去除多余边框与底色，聚焦封面与文字")
+    SOLID_TONAL("经典质感卡片", "层次分明的柔和底色，阅读清晰舒适"),
+    GLASS_BORDER("半透流光描边", "通透轻玻璃质感，搭配细腻亮边"),
+    MINIMAL_FLAT("极简无框通透", "去掉多余边框与底色，聚焦封面与文字")
 }
 
 enum class LyricsHighlightPreset(val label: String, val desc: String, val argb: Long) {
@@ -292,74 +292,44 @@ data class UiCustomizationConfig(
     val coverBorderGlow: Boolean = true
 )
 
+enum class EqualizerPreset(
+    val label: String,
+    val desc: String,
+    val bandLevelsDb: List<Float>,
+    val defaultBass: Int = 0,
+    val defaultVirtualizer: Int = 0
+) {
+    FLAT("原声直出", "不加修饰的母带原音，忠实还原录音细节", listOf(0f, 0f, 0f, 0f, 0f), 0, 0),
+    BASS_BOOST("澎湃重低音", "强化低频下潜与鼓点冲击力，适合流行与说唱", listOf(6f, 4f, 0f, 1f, 2f), 65, 20),
+    VOCAL_CLEAR("人声清澈", "突出中频人声与气息细节，听情歌民谣更通透", listOf(-1f, 2f, 5f, 3f, 0f), 10, 15),
+    LIVE_HALL("现场环绕", "开阔空间感与混响层次，宛如置身演唱会现场", listOf(3f, 1f, 2f, 4f, 4f), 30, 70),
+    CLASSICAL("古典交响", "舒展弦乐高频与温润大提琴低频，层次分明", listOf(3f, 1f, -1f, 2f, 4f), 15, 45),
+    ELECTRONIC("电音节奏", "凌厉高频合成器搭配紧致低频，律动感十足", listOf(5f, 2f, -1f, 3f, 6f), 55, 35),
+    LATE_NIGHT("深夜轻柔", "柔化刺耳高频，小音量下依然温暖耐听", listOf(2f, 2f, 1f, -1f, -3f), 20, 10),
+    CUSTOM("自定义调音", "按个人听感自由微调 5 段频响曲线", listOf(0f, 0f, 0f, 0f, 0f), 0, 0)
+}
+
+data class EqualizerConfig(
+    val enabled: Boolean = false,
+    val preset: EqualizerPreset = EqualizerPreset.FLAT,
+    val bandLevelsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    val bassBoostStrength: Int = 0,
+    val virtualizerStrength: Int = 0
+)
+
 enum class TranslationEngineMode(val label: String, val desc: String) {
     AUTO_SMART(
         "智能优选 · 网易云/QQ音乐优先 (推荐)",
-        "优先并行直取网易云、QQ音乐、酷狗、酷我官方人工中文译文；未收录时再使用云端 AI 接口或离线模型"
+        "优先直取网易云、QQ音乐、酷狗、酷我官方人工中文译文；未收录时自动调用云端 AI 接口精翻"
     ),
     ONLINE_BILINGUAL_FIRST(
-        "仅用网易云 / QQ音乐 平台人工译文 (极速)",
-        "直接抓取网易云音乐、QQ音乐、酷狗、酷我官方人工译文，1秒出词、文笔地道，绝不调用缓慢离线模型"
-    ),
-    OFFLINE_LLM(
-        "端侧离线大模型 (完全断网)",
-        "仅使用您手动下载的 Qwen2.5 离线大模型断网翻译（耗时较长，适合无网络场景）"
+        "仅用音乐平台人工译文 (极速)",
+        "仅从网易云、QQ音乐、酷狗、酷我直取官方人工中文译文，1 秒出词，文笔地道自然"
     ),
     AI_API(
-        "云端 AI 大模型 API 精翻 (极快)",
-        "调用 DeepSeek / 硅基流动 / Kimi / 通义千问等大模型接口精翻，几秒完成且译文自然"
+        "云端 AI 大模型精翻",
+        "调用 DeepSeek、硅基流动、Kimi、通义千问等大模型接口精翻，几秒完成且贴合意境"
     )
-}
-
-enum class OfflineModelMirror(val label: String, val desc: String) {
-    MODELSCOPE("国内魔搭源 (ModelScope)", "国内网络高速直连下载，推荐"),
-    HUGGINGFACE("国际源 (HuggingFace)", "海外直连 LiteRT 开源社区")
-}
-
-enum class OfflineLlmModelPreset(
-    val id: String,
-    val displayName: String,
-    val sizeLabel: String,
-    val desc: String,
-    val fileName: String,
-    val modelScopeUrl: String,
-    val huggingFaceUrl: String
-) {
-    QWEN_2_5_0_5B(
-        id = "qwen25_05b",
-        displayName = "Qwen2.5-0.5B 端侧轻享大模型",
-        sizeLabel = "约 520 MB",
-        desc = "通义千问 0.5B 量化大模型，中英日韩互译自然流畅，兼顾速度与内存占用",
-        fileName = "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        modelScopeUrl = "https://modelscope.cn/models/litert-community/Qwen2.5-0.5B-Instruct/resolve/master/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        huggingFaceUrl = "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
-    ),
-    QWEN_2_5_1_5B(
-        id = "qwen25_15b",
-        displayName = "Qwen2.5-1.5B 端侧高精大模型",
-        sizeLabel = "约 1.5 GB",
-        desc = "通义千问 1.5B 旗舰离线大模型，歌词意境与多语种理解力极佳（建议 8GB+ 内存）",
-        fileName = "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        modelScopeUrl = "https://modelscope.cn/models/litert-community/Qwen2.5-1.5B-Instruct/resolve/master/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        huggingFaceUrl = "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
-    )
-}
-
-data class OfflineLlmStatus(
-    val activeModelName: String? = null,
-    val activeModelPath: String? = null,
-    val activeModelSizeBytes: Long = 0L,
-    val installedPresetIds: Set<String> = emptySet(),
-    val customImportedName: String? = null,
-    val isDownloading: Boolean = false,
-    val downloadingPresetId: String? = null,
-    val downloadProgress: Float = 0f,
-    val downloadedBytes: Long = 0L,
-    val totalBytes: Long = 0L,
-    val statusMessage: String = ""
-) {
-    val hasInstalledModel: Boolean
-        get() = !activeModelPath.isNullOrBlank()
 }
 
 enum class AiTranslationProvider(
@@ -416,7 +386,6 @@ data class TranslationConfig(
     val engineMode: TranslationEngineMode = TranslationEngineMode.AUTO_SMART,
     val autoRecognizeAllAudio: Boolean = true,
     val autoTranslateForeignLyrics: Boolean = true,
-    val offlineModelMirror: OfflineModelMirror = OfflineModelMirror.MODELSCOPE,
     val provider: AiTranslationProvider = AiTranslationProvider.DEEPSEEK,
     val baseUrl: String = AiTranslationProvider.DEEPSEEK.defaultBaseUrl,
     val apiKey: String = "",

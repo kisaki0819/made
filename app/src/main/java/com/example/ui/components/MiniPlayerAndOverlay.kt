@@ -332,7 +332,7 @@ fun InAppFloatingLyricsOverlay(
                 ) {
                     Text(
                         text = playbackState.currentLyricText.ifBlank {
-                            playbackState.currentTrack.title
+                            playbackState.currentTrack?.title.orEmpty()
                         },
                         color = textColor,
                         fontSize = config.fontSizeSp.coerceIn(13f, 22f).sp,

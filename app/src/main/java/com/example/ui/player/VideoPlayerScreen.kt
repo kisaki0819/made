@@ -169,6 +169,7 @@ fun VideoPlayerScreen(
             .setHandleAudioBecomingNoisy(true)
             .build().apply {
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
                 val mediaItems = videos.map { v ->
                     MediaItem.Builder()
                         .setMediaId(v.uri)
@@ -339,6 +340,7 @@ fun VideoPlayerScreen(
                 var seekTargetMs = 0L
                 var startBrightness = 0.5f
                 var startVolume = 0
+                var volumeAccum = 0f
                 val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
 
                 detectDragGestures(
@@ -351,6 +353,7 @@ fun VideoPlayerScreen(
                         val attrs = activity?.window?.attributes
                         startBrightness = (attrs?.screenBrightness?.takeIf { it >= 0f } ?: 0.5f)
                         startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        volumeAccum = startVolume.toFloat()
                     },
                     onDragEnd = {
                         if (dragMode == 1 && !isLocked) {
@@ -393,7 +396,8 @@ fun VideoPlayerScreen(
                             }
                             3 -> {
                                 val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.7f) * maxVolume
-                                val newVol = (startVolume + delta).roundToInt().coerceIn(0, maxVolume)
+                                volumeAccum = (volumeAccum + delta).coerceIn(0f, maxVolume.toFloat())
+                                val newVol = volumeAccum.roundToInt().coerceIn(0, maxVolume)
                                 if (newVol != startVolume) {
                                     startVolume = newVol
                                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newVol, 0)

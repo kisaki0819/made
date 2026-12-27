@@ -15,9 +15,6 @@ import com.example.model.LyricsCandidate
 import com.example.model.LyricsRecognitionUiState
 import com.example.model.MediaFile
 import com.example.model.MusicCategory
-import com.example.model.OfflineLlmModelPreset
-import com.example.model.OfflineLlmStatus
-import com.example.model.OfflineModelMirror
 import com.example.model.PlaylistSummary
 import com.example.model.ScanProgressState
 import com.example.model.SortOrder
@@ -63,12 +60,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val preferences = container.preferences
     private val lyricsRecognition = container.lyricsRecognitionService
     private val lyricsTranslation = container.lyricsTranslationService
-    private val offlineLlmManager = container.offlineLlmManager
     val coordinator = container.playbackCoordinator
 
     val playbackState: StateFlow<AudioPlaybackUiState> = coordinator.state
     val floatingConfig: StateFlow<FloatingLyricsConfig> = coordinator.floatingConfig
-    val offlineLlmStatus: StateFlow<OfflineLlmStatus> = offlineLlmManager.status
 
     val uiCustomization: StateFlow<UiCustomizationConfig> = preferences.uiCustomization
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiCustomizationConfig())
@@ -299,7 +294,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentPlayedMedia: StateFlow<List<MediaFile>> = repository.allMedia
-        .combine(MutableStateFlow(Unit)) { list, _ ->
+        .map { list ->
             list.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }.take(50)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -404,52 +399,6 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun resetLyricsRecognitionState() {
         _lyricsRecognitionState.value = LyricsRecognitionUiState()
-    }
-
-    // Opt-in On-Device Offline LLM Management (Qwen2.5-0.5B / 1.5B / Custom .task)
-    fun downloadOfflineLlmPreset(preset: OfflineLlmModelPreset, mirror: OfflineModelMirror) {
-        viewModelScope.launch {
-            val result = offlineLlmManager.downloadPresetModel(preset, mirror)
-            result.fold(
-                onSuccess = {
-                    _messages.tryEmit("${preset.displayName} 下载完成，现可离线精翻外语歌词")
-                },
-                onFailure = { e ->
-                    if (e !is kotlinx.coroutines.CancellationException) {
-                        _messages.tryEmit(e.message ?: "离线大模型下载失败，可尝试切换下载源")
-                    }
-                }
-            )
-        }
-    }
-
-    fun cancelOfflineLlmDownload() {
-        offlineLlmManager.cancelDownload()
-        _messages.tryEmit("已取消离线大模型下载")
-    }
-
-    fun deleteOfflineLlmPreset(preset: OfflineLlmModelPreset) {
-        viewModelScope.launch {
-            offlineLlmManager.deletePresetModel(preset)
-            _messages.tryEmit("已移除 ${preset.displayName}")
-        }
-    }
-
-    fun importLocalOfflineLlmFile(uri: Uri) {
-        viewModelScope.launch {
-            val result = offlineLlmManager.importLocalModelFile(uri)
-            result.fold(
-                onSuccess = { name -> _messages.tryEmit("已导入端侧离线大模型：$name") },
-                onFailure = { e -> _messages.tryEmit(e.message ?: "导入本地模型失败") }
-            )
-        }
-    }
-
-    fun deleteCustomOfflineLlm() {
-        viewModelScope.launch {
-            offlineLlmManager.deleteCustomImportedModel()
-            _messages.tryEmit("已移除自定义本地大模型")
-        }
     }
 
     /**
@@ -826,7 +775,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     _lyricsRecognitionState.update {
                         it.copy(
                             isTranslating = false,
-                            errorMessage = e.message ?: "歌词翻译失败，请检查离线包或 AI 接口配置"
+                            errorMessage = e.message ?: "歌词翻译失败，请检查网络连接或 AI 接口配置"
                         )
                     }
                 }

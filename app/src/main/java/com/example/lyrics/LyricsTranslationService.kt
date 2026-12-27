@@ -32,8 +32,7 @@ data class LyricsTranslationOutcome(
 )
 
 class LyricsTranslationService(
-    private val recognitionService: LyricsRecognitionService,
-    private val offlineLlmManager: LocalOfflineLlmManager
+    private val recognitionService: LyricsRecognitionService
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -194,52 +193,28 @@ class LyricsTranslationService(
                 }
             }
 
-            // Step 2: Fallback dispatch — fast Cloud AI API prioritized over slow on-device offline LLM!
+            // Step 2: Fast Cloud AI API fallback when music platforms don't have official translations
             val translations: List<String>
             val engineLabel: String
 
             when (config.engineMode) {
-                TranslationEngineMode.OFFLINE_LLM -> {
-                    require(offlineLlmManager.hasReadyModel()) {
-                        "尚未下载端侧离线大模型，请先在「端侧离线大模型中心」自主选择下载 Qwen2.5 或导入本地 .task 模型"
-                    }
-                    translations = offlineLlmManager.translateLyricsOfflineLlm(
-                        cleanLines,
-                        languageDisplayName(detectedLang),
-                        onProgress
-                    )
-                    engineLabel = offlineLlmManager.getActiveModelDisplayName()
-                }
-
                 TranslationEngineMode.AI_API -> {
                     require(config.apiKey.isNotBlank()) {
-                        "当前选择 AI 大模型 API 精翻，请先填写 ${config.provider.label} API Key"
+                        "请先在下方填写 ${config.provider.label} 的 API 密钥"
                     }
                     translations = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
                     engineLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})"
                 }
 
                 TranslationEngineMode.AUTO_SMART, TranslationEngineMode.ONLINE_BILINGUAL_FIRST -> {
-                    when {
-                        config.apiKey.isNotBlank() -> {
-                            onProgress("音乐平台暂未收录该曲人工译文，自动切换至极速 ${config.provider.label} 精翻…")
-                            translations = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
-                            engineLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})"
-                        }
-                        offlineLlmManager.hasReadyModel() -> {
-                            onProgress("音乐平台暂未收录该曲人工译文，使用已下载的端侧离线大模型翻译…")
-                            translations = offlineLlmManager.translateLyricsOfflineLlm(
-                                cleanLines,
-                                languageDisplayName(detectedLang),
-                                onProgress
-                            )
-                            engineLabel = offlineLlmManager.getActiveModelDisplayName()
-                        }
-                        else -> {
-                            throw IOException(
-                                "网易云 / QQ音乐暂未自动匹配到该曲的人工译文。建议切换到「多平台双语词库」手动搜索歌名或粘贴网易云/QQ音乐歌曲链接，也可配置 DeepSeek 等快速 AI 接口"
-                            )
-                        }
+                    if (config.apiKey.isNotBlank()) {
+                        onProgress("音乐平台暂未收录该曲译文，正在使用 ${config.provider.label} 极速精翻…")
+                        translations = translateWithAiApi(cleanLines, detectedLang, config, onProgress)
+                        engineLabel = "${config.provider.label} (${config.model.ifBlank { config.provider.defaultModel }})"
+                    } else {
+                        throw IOException(
+                            "网易云 / QQ音乐暂未自动匹配到这首歌的人工译文。您可以切换到「网易云 / QQ 词库」手动搜索歌名或粘贴歌曲链接，或在下方配置 DeepSeek 等快速 AI 接口。"
+                        )
                     }
                 }
             }
